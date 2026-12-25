@@ -123,7 +123,7 @@ class InventoryService
 
     public function restoreForCancelledOrder(Product $product, int $quantity, int $orderId): void
     {
-        $lockedProduct = Product::query()
+        $lockedProduct = Product::withTrashed()
             ->lockForUpdate()
             ->whereKey($product->id)
             ->firstOrFail();

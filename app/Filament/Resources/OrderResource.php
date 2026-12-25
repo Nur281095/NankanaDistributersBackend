@@ -6,6 +6,8 @@ use App\Enums\AccountType;
 use App\Enums\OrderPaymentStatus;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentMethod;
+use App\Enums\RedemptionStatus;
+use App\Enums\RedemptionType;
 use App\Exceptions\BusinessException;
 use App\Filament\Resources\OrderResource\Pages;
 use App\Filament\Resources\OrderResource\RelationManagers;
@@ -13,7 +15,9 @@ use App\Filament\Support\CustomerIdentity;
 use App\Filament\Support\OrderPresentation;
 use App\Models\Admin;
 use App\Models\Order;
+use App\Models\RewardRedemption;
 use App\Services\DashboardService;
+use App\Services\LoyaltyService;
 use App\Services\OrderService;
 use Filament\Forms;
 use Filament\Forms\Form;
@@ -213,6 +217,27 @@ class OrderResource extends Resource
                             ->label('Refund due')
                             ->money('PKR')
                             ->visible(fn (Order $record): bool => (float) $record->refund_due > 0),
+                    ]),
+                Infolists\Components\Section::make('Loyalty points')
+                    ->columns(3)
+                    ->visible(fn (Order $record): bool => $record->account_type === AccountType::Shop)
+                    ->schema([
+                        Infolists\Components\TextEntry::make('points_earned')
+                            ->label('Points earned')
+                            ->state(fn (Order $record): int => app(LoyaltyService::class)->earnedForOrder($record)),
+                        Infolists\Components\TextEntry::make('points_redeemed')
+                            ->label('Points redeemed'),
+                        Infolists\Components\TextEntry::make('gift_name')
+                            ->label('Gift')
+                            ->state(fn (Order $record): ?string => $record->redemptions()
+                                ->where('type', RedemptionType::Gift)
+                                ->latest('id')
+                                ->get()
+                                ->map(fn (RewardRedemption $redemption): string => $redemption->status === RedemptionStatus::Returned
+                                    ? "{$redemption->reward_name} (returned)"
+                                    : (string) $redemption->reward_name)
+                                ->first())
+                            ->placeholder('—'),
                     ]),
                 Infolists\Components\Section::make('Notes')
                     ->columns(1)

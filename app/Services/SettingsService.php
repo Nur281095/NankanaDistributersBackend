@@ -14,6 +14,19 @@ class SettingsService
     private const CACHE_TTL_SECONDS = 3600;
 
     /**
+     * Point settings that must be whole numbers above zero.
+     *
+     * @var list<string>
+     */
+    public const POSITIVE_KEYS = [
+        'points_rupees_per_point',
+        'points_redeem_value',
+        'points_min_redeem',
+        'points_first_order_bonus',
+        'points_bonus_min_order',
+    ];
+
+    /**
      * Keys safe to expose via the public settings API.
      *
      * @var list<string>
@@ -97,6 +110,13 @@ class SettingsService
                     'value' => 'Customer markup percent must be 0 or more with up to 2 decimal places.',
                 ]);
             }
+        }
+
+        if (in_array($setting->key, self::POSITIVE_KEYS, true)
+            && preg_match('/^[1-9]\d{0,6}$/', trim((string) $value)) !== 1) {
+            throw ValidationException::withMessages([
+                'value' => 'Enter a whole number from 1 to 9999999.',
+            ]);
         }
 
         $setting->update([
@@ -198,6 +218,37 @@ class SettingsService
         $raw = trim((string) $this->getOncePerRequest('customer_markup_percent', '0'));
 
         return preg_match('/^\d+(\.\d{1,2})?$/', $raw) === 1 ? bcadd($raw, '0', 2) : '0.00';
+    }
+
+    public function pointsEnabled(): bool
+    {
+        return (bool) $this->get('points_enabled', false);
+    }
+
+    public function pointsRupeesPerPoint(): int
+    {
+        return (int) $this->get('points_rupees_per_point', 100);
+    }
+
+    /** Rupees off the items total for one point. */
+    public function pointsRedeemValue(): int
+    {
+        return (int) $this->get('points_redeem_value', 1);
+    }
+
+    public function pointsMinRedeem(): int
+    {
+        return (int) $this->get('points_min_redeem', 100);
+    }
+
+    public function pointsFirstOrderBonus(): int
+    {
+        return (int) $this->get('points_first_order_bonus', 50);
+    }
+
+    public function pointsBonusMinOrder(): int
+    {
+        return (int) $this->get('points_bonus_min_order', 1000);
     }
 
     /** Audience settings are read for every product, so query them once per HTTP request. */

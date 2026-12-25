@@ -175,6 +175,20 @@
                     <td class="num">{{ $item['line_total'] }}</td>
                 </tr>
             @endforeach
+            @if ($slip['gift'])
+                <tr>
+                    <td>{{ count($slip['items']) + 1 }}</td>
+                    <td class="name">
+                        {{ $slip['gift']['name'] }}
+                        <div class="item-unit">Free gift for {{ $slip['gift']['points'] }} points</div>
+                    </td>
+                    <td>1</td>
+                    <td></td>
+                    <td class="num">0</td>
+                    <td class="num">-</td>
+                    <td class="num">0</td>
+                </tr>
+            @endif
         </tbody>
     </table>
 
@@ -183,7 +197,7 @@
             <td class="items-count">Total Items: {{ $slip['total_items'] }}</td>
             <td class="totals">
                 <div class="total-bill">Total Bill: {{ $slip['subtotal'] }} Rs</div>
-                <div class="discount">Discount: {{ $slip['discount_amount'] }} Rs</div>
+                <div class="discount">{{ $slip['discount_points'] ? 'Points Discount ('.$slip['discount_points'].' pts)' : 'Discount' }}: {{ $slip['discount_amount'] }} Rs</div>
                 @if ($slip['delivery_charges'])
                     <div>Delivery: {{ $slip['delivery_charges'] }} Rs</div>
                 @endif

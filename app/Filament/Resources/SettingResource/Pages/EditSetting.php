@@ -77,6 +77,17 @@ class EditSetting extends EditRecord
             ];
         }
 
+        if (in_array($setting->key, SettingsService::POSITIVE_KEYS, true)) {
+            return [
+                Forms\Components\TextInput::make('value')
+                    ->label('Value')
+                    ->integer()
+                    ->minValue(1)
+                    ->maxValue(9999999)
+                    ->required(),
+            ];
+        }
+
         return match ($setting->type) {
             SettingType::Boolean => [
                 Forms\Components\Toggle::make('value')

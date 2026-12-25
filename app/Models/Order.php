@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
 
 #[Fillable([
     'order_number',
@@ -29,6 +30,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'subtotal',
     'delivery_charges',
     'discount_amount',
+    'points_redeemed',
     'tax_percent',
     'tax_amount',
     'grand_total',
@@ -47,8 +49,14 @@ class Order extends Model
     protected static function booted(): void
     {
         static::deleting(function (Order $order): void {
-            app(OrderService::class)->restoreStockHeldByOrder($order);
+            app(OrderService::class)->releaseDeletedOrder($order);
         });
+    }
+
+    /** Stock and points released on delete must roll back if the delete fails. */
+    public function delete(): ?bool
+    {
+        return DB::transaction(fn (): ?bool => parent::delete());
     }
 
     /**
@@ -73,6 +81,22 @@ class Order extends Model
     public function items(): HasMany
     {
         return $this->hasMany(OrderItem::class);
+    }
+
+    /**
+     * @return HasMany<RewardRedemption, $this>
+     */
+    public function redemptions(): HasMany
+    {
+        return $this->hasMany(RewardRedemption::class);
+    }
+
+    /**
+     * @return HasMany<PointTransaction, $this>
+     */
+    public function pointTransactions(): HasMany
+    {
+        return $this->hasMany(PointTransaction::class);
     }
 
     /**
@@ -104,6 +128,7 @@ class Order extends Model
             'subtotal' => 'decimal:2',
             'delivery_charges' => 'decimal:2',
             'discount_amount' => 'decimal:2',
+            'points_redeemed' => 'integer',
             'tax_percent' => 'decimal:2',
             'tax_amount' => 'decimal:2',
             'grand_total' => 'decimal:2',

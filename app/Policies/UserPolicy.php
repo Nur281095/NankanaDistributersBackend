@@ -2,6 +2,7 @@
 
 namespace App\Policies;
 
+use App\Enums\AccountType;
 use App\Enums\AdminRole;
 use App\Models\Admin;
 use App\Models\User;
@@ -37,6 +38,14 @@ class UserPolicy extends AdminResourcePolicy
     {
         return $this->adminIsActive($admin)
             && in_array($admin->role, [AdminRole::Admin, AdminRole::Manager], true)
+            && ! $user->trashed();
+    }
+
+    public function adjustPoints(Admin $admin, User $user): bool
+    {
+        return $this->adminIsActive($admin)
+            && in_array($admin->role, [AdminRole::Admin, AdminRole::Manager], true)
+            && $user->account_type === AccountType::Shop
             && ! $user->trashed();
     }
 

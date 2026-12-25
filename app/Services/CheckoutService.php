@@ -26,6 +26,7 @@ class CheckoutService
         private readonly InventoryService $inventoryService,
         private readonly OrderTotalsCalculator $orderTotalsCalculator,
         private readonly DeliveryCoverageService $deliveryCoverageService,
+        private readonly LoyaltyService $loyaltyService,
     ) {}
 
     /**
@@ -45,6 +46,8 @@ class CheckoutService
             delivery: $delivery,
             paymentMethod: $paymentMethod,
             accountType: $this->accountType($user),
+            user: $user,
+            input: $input,
         );
     }
 
@@ -72,6 +75,12 @@ class CheckoutService
 
             $this->assertMinimumOrderAmount($totals['subtotal'], $accountType);
 
+            $redemption = $this->loyaltyService->quote($user, $totals['subtotal'], $input, lock: true);
+
+            if ($redemption !== null) {
+                $totals = $this->applyDiscount($totals, $redemption['discount'], $accountType);
+            }
+
             if ($customerRules && $paymentMethod === PaymentMethod::Cod) {
                 $this->assertWithinCodLimit($totals['grand_total']);
             }
@@ -88,6 +97,7 @@ class CheckoutService
                 grandTotal: $totals['grand_total'],
                 paymentMethod: $paymentMethod,
                 notes: $input['notes'] ?? null,
+                discountAmount: $totals['discount_amount'],
             );
 
             foreach ($lines as $line) {
@@ -98,6 +108,10 @@ class CheckoutService
                     quantity: $line['quantity'],
                     orderId: $order->id,
                 );
+            }
+
+            if ($redemption !== null) {
+                $this->loyaltyService->redeem($order, $redemption);
             }
 
             $cart = $this->cartService->getOrCreateCart($user);
@@ -325,14 +339,21 @@ class CheckoutService
      * }  $delivery
      * @return array<string, mixed>
      */
-    private function composeSummaryPayload(array $lines, array $delivery, PaymentMethod $paymentMethod, AccountType $accountType): array
+    private function composeSummaryPayload(array $lines, array $delivery, PaymentMethod $paymentMethod, AccountType $accountType, ?User $user, array $input): array
     {
         $totals = $this->calculateTotals($lines, $accountType);
         $minOrderAmount = $this->minOrderAmount($accountType);
 
         $this->assertMinimumOrderAmount($totals['subtotal'], $accountType);
 
+        $redemption = $this->loyaltyService->quote($user, $totals['subtotal'], $input);
+
+        if ($redemption !== null) {
+            $totals = $this->applyDiscount($totals, $redemption['discount'], $accountType);
+        }
+
         return [
+            'loyalty' => $this->loyaltyService->checkoutOptions($user, $totals['subtotal'], $totals['discount_amount']),
             'subtotal' => $totals['subtotal'],
             'delivery_charges' => $totals['delivery_charges'],
             'discount_amount' => $totals['discount_amount'],
@@ -384,6 +405,17 @@ class CheckoutService
     private function calculateTotals(array $lines, AccountType $accountType): array
     {
         return $this->orderTotalsCalculator->fromLineTotals($lines, $accountType);
+    }
+
+    /**
+     * Delivery and the minimum order still follow the subtotal before discount.
+     *
+     * @param  array<string, mixed>  $totals
+     * @return array<string, mixed>
+     */
+    private function applyDiscount(array $totals, string $discount, AccountType $accountType): array
+    {
+        return $this->orderTotalsCalculator->fromSubtotal($totals['subtotal'], $discount, $accountType);
     }
 
     /** Guests and accounts without a type count as shop. */

@@ -85,6 +85,7 @@ class OrderService
         private readonly OrderTotalsCalculator $orderTotalsCalculator,
         private readonly NotificationService $notificationService,
         private readonly OfferPricingService $offerPricingService,
+        private readonly LoyaltyService $loyaltyService,
     ) {}
 
     /**
@@ -120,6 +121,7 @@ class OrderService
     {
         $query = Order::query()
             ->where('user_id', $user->id)
+            ->with(['pointTransactions', 'redemptions'])
             ->withCount('items')
             ->orderByDesc('created_at');
 
@@ -225,6 +227,11 @@ class OrderService
             }
 
             $order->update($updates);
+
+            if (in_array(OrderStatus::Delivered, [$oldStatus, $newStatus], true)) {
+                $this->loyaltyService->syncOrderEarnings($order);
+                $this->loyaltyService->syncRedemptionStatus($order);
+            }
 
             $this->recordStatusChange(
                 order: $order,
@@ -538,6 +545,8 @@ class OrderService
             $subtotal = bcadd($subtotal, (string) $item->total_price, 2);
         }
 
+        $this->loyaltyService->capDiscount($order, $subtotal);
+
         // The order keeps its own delivery charges and tax rate, not today's settings.
         $totals = $this->orderTotalsCalculator->withDeliveryCharges(
             $subtotal,
@@ -837,6 +846,7 @@ class OrderService
         string $grandTotal,
         PaymentMethod $paymentMethod,
         ?string $notes = null,
+        string $discountAmount = '0.00',
     ): Order {
         $orderPaymentStatus = $this->resolveOrderPaymentStatus($paymentMethod);
         $paymentRecordStatus = $this->resolvePaymentRecordStatus($paymentMethod);
@@ -858,7 +868,7 @@ class OrderService
             'delivery_longitude' => $delivery['longitude'] ?? null,
             'subtotal' => $subtotal,
             'delivery_charges' => $deliveryCharges,
-            'discount_amount' => '0.00',
+            'discount_amount' => $discountAmount,
             'tax_percent' => $taxPercent,
             'tax_amount' => $taxAmount,
             'grand_total' => $grandTotal,
@@ -940,6 +950,7 @@ class OrderService
         string $note,
     ): Order {
         $this->restoreStockForCancelledOrder($order);
+        $this->loyaltyService->returnForOrder($order);
 
         $oldStatus = $order->order_status;
 
@@ -1035,6 +1046,24 @@ class OrderService
         });
     }
 
+    /** Runs before any order delete, single or bulk. */
+    public function releaseDeletedOrder(Order $order): void
+    {
+        // Lock before any plain read, so a concurrent status change or delete is seen.
+        $locked = Order::query()->lockForUpdate()->find($order->id);
+
+        if ($locked === null) {
+            return;
+        }
+
+        $order->setRawAttributes($locked->getAttributes(), true);
+
+        $this->restoreStockHeldByOrder($order);
+        // Only reserved redemptions come back, so a delivered order keeps its reward.
+        $this->loyaltyService->returnForOrder($order);
+        $this->loyaltyService->syncOrderEarnings($order, deleting: true);
+    }
+
     /**
      * Put pieces back when an order that still holds stock is removed.
      * Cancelled orders already restored stock. Out-of-stock lines stay at zero.
@@ -1081,10 +1110,12 @@ class OrderService
         $allOut = $supplied->isEmpty();
 
         if ($allOut) {
+            $this->loyaltyService->returnForOrder($order);
             $newGrand = '0.00';
             $order->update([
                 'subtotal' => '0.00',
                 'delivery_charges' => '0.00',
+                'discount_amount' => '0.00',
                 'tax_amount' => '0.00',
                 'grand_total' => $newGrand,
                 'order_status' => OrderStatus::OutOfStock,
@@ -1095,6 +1126,8 @@ class OrderService
             foreach ($supplied as $suppliedItem) {
                 $subtotal = bcadd($subtotal, (string) $suppliedItem->total_price, 2);
             }
+
+            $this->loyaltyService->capDiscount($order, $subtotal);
 
             $totals = $this->orderTotalsCalculator->withDeliveryCharges(
                 $subtotal,

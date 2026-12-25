@@ -9,6 +9,7 @@ use App\Filament\Resources\UserResource\Pages;
 use App\Filament\Resources\UserResource\RelationManagers;
 use App\Filament\Support\CustomerIdentity;
 use App\Models\User;
+use App\Services\LoyaltyService;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Infolists;
@@ -124,6 +125,13 @@ class UserResource extends Resource
                         Infolists\Components\TextEntry::make('updated_at')
                             ->dateTime(),
                     ]),
+                Infolists\Components\Section::make('Loyalty points')
+                    ->visible(fn (User $record): bool => $record->account_type === AccountType::Shop)
+                    ->schema([
+                        Infolists\Components\TextEntry::make('points_balance')
+                            ->label('Balance')
+                            ->state(fn (User $record): int => app(LoyaltyService::class)->balance($record)),
+                    ]),
             ]);
     }
 
@@ -206,6 +214,7 @@ class UserResource extends Resource
     {
         return [
             RelationManagers\AddressesRelationManager::class,
+            RelationManagers\PointTransactionsRelationManager::class,
         ];
     }
 

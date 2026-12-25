@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\AccountType;
 use App\Enums\NotificationType;
 use App\Enums\OrderStatus;
 use App\Exceptions\BusinessException;
@@ -10,6 +11,7 @@ use App\Jobs\SendPushNotificationJob;
 use App\Models\Admin;
 use App\Models\AppNotification;
 use App\Models\Offer;
+use App\Models\Order;
 use App\Models\OrderStatusLog;
 use App\Models\User;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -73,6 +75,39 @@ class NotificationService
         if ($notification->wasRecentlyCreated) {
             $this->dispatchWithNotification(SendAppNotificationJob::dispatch($notification->id, customer: true), $notification);
         }
+    }
+
+    /**
+     * In-app and push notice of a points change, for shops only. Call inside the transaction
+     * that writes the ledger: the push goes out only once it commits.
+     *
+     * @param  'points_earned'|'points_returned'|'points_adjusted'  $event
+     */
+    public function queuePointsNotice(int $userId, string $event, int $points, ?Order $order = null, ?string $reason = null): void
+    {
+        $user = $points === 0 ? null : User::query()->find($userId);
+
+        if ($user === null || $user->account_type !== AccountType::Shop) {
+            return;
+        }
+
+        $amount = abs($points).(abs($points) === 1 ? ' point' : ' points');
+
+        [$title, $message] = match ($event) {
+            'points_earned' => ['Points earned', "You earned {$amount} on order {$order?->order_number}."],
+            'points_returned' => ['Points returned', "{$amount} returned from order {$order?->order_number}."],
+            'points_adjusted' => ['Points adjusted', ($points > 0 ? "{$amount} added" : "{$amount} removed").": {$reason}"],
+        };
+
+        $this->queueForUser(
+            $user,
+            $title,
+            $message,
+            NotificationType::System,
+            array_filter(['event' => $event, 'points' => $points, 'order_id' => $order?->id], fn ($value) => $value !== null),
+            'loyalty',
+            $order?->id,
+        );
     }
 
     /**

@@ -2,7 +2,9 @@
 
 namespace App\Http\Resources;
 
+use App\Enums\RedemptionType;
 use App\Models\Order;
+use App\Services\LoyaltyService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -18,6 +20,8 @@ class OrderResource extends JsonResource
             && now()->lessThanOrEqualTo($this->cancellation_deadline)
             && $this->order_status?->value === 'received';
 
+        $this->resource->loadMissing(['pointTransactions', 'redemptions']);
+
         return [
             'id' => $this->id,
             'order_number' => $this->order_number,
@@ -31,6 +35,9 @@ class OrderResource extends JsonResource
             'subtotal' => $this->subtotal,
             'delivery_charges' => $this->delivery_charges,
             'discount_amount' => $this->discount_amount,
+            'points_earned' => (int) $this->pointTransactions->whereIn('type', LoyaltyService::EARNING_TYPES)->sum('points'),
+            'points_redeemed' => (int) $this->points_redeemed,
+            'gift_name' => $this->redemptions->firstWhere('type', RedemptionType::Gift)?->reward_name,
             'tax_percent' => $this->tax_percent,
             'tax_amount' => $this->tax_amount,
             'grand_total' => $this->grand_total,

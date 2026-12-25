@@ -104,6 +104,42 @@ class SettingsFormHelper
             'helper' => 'Orders require login. Shop accounts need an approved shop; customer accounts need a saved location in a delivery zone. Guests can still browse.',
             'public' => true,
         ],
+        'points_enabled' => [
+            'label' => 'Loyalty points enabled',
+            'group' => 'Loyalty points',
+            'helper' => 'Verified shops earn and redeem points. Turning this off keeps balances; returns still work.',
+            'public' => false,
+        ],
+        'points_rupees_per_point' => [
+            'label' => 'Rupees per point earned',
+            'group' => 'Loyalty points',
+            'helper' => 'A shop earns 1 point for this many rupees of items on a delivered order.',
+            'public' => false,
+        ],
+        'points_redeem_value' => [
+            'label' => 'Rupees per point redeemed',
+            'group' => 'Loyalty points',
+            'helper' => 'Discount in rupees that 1 point gives.',
+            'public' => false,
+        ],
+        'points_min_redeem' => [
+            'label' => 'Minimum points to redeem',
+            'group' => 'Loyalty points',
+            'helper' => 'A shop needs at least this balance to redeem.',
+            'public' => false,
+        ],
+        'points_first_order_bonus' => [
+            'label' => 'First order bonus points',
+            'group' => 'Loyalty points',
+            'helper' => 'Given once per shop on the first qualifying delivered order.',
+            'public' => false,
+        ],
+        'points_bonus_min_order' => [
+            'label' => 'First order bonus minimum',
+            'group' => 'Loyalty points',
+            'helper' => 'Smallest order subtotal that earns the first order bonus.',
+            'public' => false,
+        ],
         'support_phone' => [
             'label' => 'Support phone',
             'group' => 'Support',

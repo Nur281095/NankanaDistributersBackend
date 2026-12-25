@@ -107,12 +107,40 @@ describe('OrderService admin lifecycle', function (): void {
         expect($delivered->statusLogs)->toHaveCount(4);
     });
 
-    it('rejects invalid status transitions', function (): void {
+    it('rejects invalid status transitions', function (OrderStatus $current, OrderStatus $next): void {
+        $this->order->update(['order_status' => $current]);
+
         expect(fn () => app(OrderService::class)->advanceOrderStatus(
-            $this->order,
-            OrderStatus::Delivered,
+            $this->order->fresh(),
+            $next,
             $this->admin,
         ))->toThrow(BusinessException::class, 'Cannot change order status');
+    })->with([
+        'same status' => [OrderStatus::Received, OrderStatus::Received],
+        'to out of stock' => [OrderStatus::Received, OrderStatus::OutOfStock],
+        'delivered to cancelled' => [OrderStatus::Delivered, OrderStatus::Cancelled],
+        'cancelled is final' => [OrderStatus::Cancelled, OrderStatus::Received],
+        'out of stock is final' => [OrderStatus::OutOfStock, OrderStatus::Received],
+    ]);
+
+    it('moves freely between working statuses and keeps logs, payment and stock', function (): void {
+        $service = app(OrderService::class);
+        $stock = $this->product->fresh()->stock_quantity;
+
+        $delivered = $service->advanceOrderStatus($this->order, OrderStatus::Delivered, $this->admin);
+        expect($delivered->delivered_at)->not->toBeNull();
+
+        $back = $service->advanceOrderStatus($delivered, OrderStatus::Received, $this->admin);
+        expect($back->order_status)->toBe(OrderStatus::Received)
+            ->and($back->delivered_at)->toBeNull()
+            ->and($back->payment_status)->toBe(OrderPaymentStatus::CodPending)
+            ->and($back->statusLogs)->toHaveCount(3)
+            ->and($this->product->fresh()->stock_quantity)->toBe($stock);
+
+        $onWay = $service->advanceOrderStatus($back, OrderStatus::OnWay, $this->admin);
+        $packed = $service->advanceOrderStatus($onWay, OrderStatus::Packed, $this->admin);
+        expect($packed->order_status)->toBe(OrderStatus::Packed)
+            ->and($packed->statusLogs)->toHaveCount(5);
     });
 
     it('cancels an order as admin and restores stock', function (): void {
@@ -190,6 +218,8 @@ describe('OrderService admin lifecycle', function (): void {
 
         expect($statuses)->toBe([
             OrderStatus::Packed,
+            OrderStatus::OnWay,
+            OrderStatus::Delivered,
             OrderStatus::Cancelled,
         ]);
     });

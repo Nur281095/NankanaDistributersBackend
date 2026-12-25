@@ -63,7 +63,7 @@ it('uses current pricing in cart and checkout and snapshots it on the order', fu
     $this->assertDatabaseHas('order_items', ['order_id' => $response->json('data.id'), 'unit_price' => '800', 'original_unit_price' => '1000', 'unit_savings' => '200', 'offer_id_snapshot' => $offer->id]);
 });
 
-it('matches company and brand targets and exposes pricing in catalog and guest checkout', function (): void {
+it('matches company and brand targets and exposes pricing in catalog and guest summary', function (): void {
     $brand = pricingOffer(DiscountType::Percentage->value, '10');
     $brand->targets()->create(['target_type' => OfferTargetType::Brand, 'target_id' => $this->product->brand_id]);
     $company = pricingOffer(DiscountType::Percentage->value, '25');
@@ -72,7 +72,7 @@ it('matches company and brand targets and exposes pricing in catalog and guest c
         ->assertJsonPath('data.sale_price', '750.00')->assertJsonPath('data.unit_savings', '250.00');
     $input = ['payment_method' => 'cod', 'name' => 'Ali Khan', 'phone' => '03009998877', 'address' => 'House 12', 'items' => [['product_id' => $this->product->id, 'quantity' => 2]]];
     $this->postJson('/api/v1/checkout/summary', $input)->assertOk()->assertJsonPath('data.subtotal', '1500.00');
-    $this->postJson('/api/v1/checkout/place-order', $input)->assertCreated()->assertJsonPath('data.items.0.unit_price', '750.00');
+    $this->postJson('/api/v1/checkout/place-order', $input)->assertForbidden()->assertJsonPath('code', 'login_required');
 });
 
 it('reprices an existing cart after an offer expires', function (): void {

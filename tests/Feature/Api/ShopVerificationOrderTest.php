@@ -51,21 +51,15 @@ function shopOrderHeaders(string $status): array
     return $headers;
 }
 
-it('keeps guest checkout when the switch is off', function (): void {
-    $this->postJson('/api/v1/checkout/place-order', shopOrderPayload([
-        'items' => [['product_id' => shopOrderProductId(), 'quantity' => 1]],
-    ]))->assertCreated()->assertJsonPath('data.is_guest', true);
-});
-
-it('blocks guests when the switch is on', function (): void {
-    requireShopVerification();
+it('blocks guests whatever the switch says', function (string $required): void {
+    Setting::query()->where('key', 'shop_verification_required')->update(['value' => $required]);
 
     $this->postJson('/api/v1/checkout/place-order', shopOrderPayload([
         'items' => [['product_id' => shopOrderProductId(), 'quantity' => 1]],
     ]))->assertForbidden()->assertJsonPath('code', 'login_required');
 
     expect(Order::query()->count())->toBe(0);
-});
+})->with(['0', '1']);
 
 it('blocks users without a verified shop', function (string $status): void {
     requireShopVerification();

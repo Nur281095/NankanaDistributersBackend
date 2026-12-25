@@ -44,7 +44,7 @@ class ViewOrder extends ViewRecord
             UpdateOrderStatusAction::make(),
             CancelOrderAction::make(),
             Actions\EditAction::make()
-                ->label('Edit admin note'),
+                ->label(fn (): string => OrderResource::canCorrect($this->getRecord()) ? 'Edit order' : 'Edit admin note'),
         ];
     }
 }

@@ -433,41 +433,31 @@ describe('Checkout API', function (): void {
         expect(Order::query()->count())->toBe(1);
     });
 
-    it('supports guest checkout with inline items', function (): void {
+    it('requires login to place an order but not to see a summary', function (): void {
         $product = nidoProduct();
         $startingStock = $product->stock_quantity;
-
-        $response = $this->postJson('/api/v1/checkout/place-order', [
+        $input = [
             'payment_method' => PaymentMethod::Cod->value,
             'name' => 'Guest Buyer',
             'phone' => '03001112233',
-            'email' => 'guest@example.com',
             'address' => 'Shop 3, Main Bazaar',
-            'city' => 'Lahore',
             'items' => [
                 ['product_id' => $product->id, 'quantity' => 1],
             ],
-        ]);
+        ];
 
-        $response->assertCreated()
-            ->assertJsonPath('data.is_guest', true)
-            ->assertJsonPath('data.customer_name', 'Guest Buyer')
-            ->assertJsonPath('data.tax_amount', '4.00')
+        $this->postJson('/api/v1/checkout/summary', $input)
+            ->assertOk()
             ->assertJsonPath('data.grand_total', '803.00');
 
-        $this->assertDatabaseHas('guest_customers', [
-            'phone' => '03001112233',
-            'email' => 'guest@example.com',
-        ]);
+        $this->postJson('/api/v1/checkout/place-order', $input)
+            ->assertForbidden()
+            ->assertJsonPath('code', 'login_required');
 
-        $this->assertDatabaseHas('orders', [
-            'is_guest' => true,
-            'user_id' => null,
-            'tax_amount' => 4.00,
-            'grand_total' => 803.00,
-        ]);
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseCount('guest_customers', 0);
 
-        expect($product->fresh()->stock_quantity)->toBe($startingStock - 1);
+        expect($product->fresh()->stock_quantity)->toBe($startingStock);
     });
 
     it('rejects online payment methods when disabled in settings', function (): void {

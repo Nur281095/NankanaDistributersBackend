@@ -90,6 +90,28 @@ class OrderTotalsCalculator
         ];
     }
 
+    /**
+     * Totals for an existing order when an admin corrects its delivery charges.
+     *
+     * @return array{delivery_charges: string, tax_amount: string, grand_total: string}
+     */
+    public function withDeliveryCharges(string $subtotal, string $deliveryCharges, string $discountAmount, string $taxPercent): array
+    {
+        $delivery = bcadd($deliveryCharges, '0', 2);
+        $taxable = bcsub(bcadd($subtotal, $delivery, 2), $discountAmount, 2);
+        if (bccomp($taxable, '0', 2) < 0) {
+            $taxable = '0.00';
+        }
+
+        $taxAmount = $this->percentageOf($taxable, $taxPercent);
+
+        return [
+            'delivery_charges' => $delivery,
+            'tax_amount' => $taxAmount,
+            'grand_total' => bcadd($taxable, $taxAmount, 2),
+        ];
+    }
+
     /** Without an account type (cart), the logged-in user's type is used. */
     private function deliveryChargesFor(?AccountType $accountType): int
     {

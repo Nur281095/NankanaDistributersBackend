@@ -8,7 +8,6 @@ use App\Enums\ShopVerificationStatus;
 use App\Enums\UserStatus;
 use App\Exceptions\BusinessException;
 use App\Models\Cart;
-use App\Models\GuestCustomer;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\User;
@@ -77,23 +76,9 @@ class CheckoutService
                 $this->assertWithinCodLimit($totals['grand_total']);
             }
 
-            $guestCustomerId = null;
-
-            if ($user === null) {
-                $guestCustomer = GuestCustomer::query()->create([
-                    'name' => $delivery['name'],
-                    'phone' => $delivery['phone'],
-                    'email' => $delivery['email'] ?? null,
-                    'address' => $delivery['address'],
-                    'city' => $delivery['city'] ?? null,
-                ]);
-
-                $guestCustomerId = $guestCustomer->id;
-            }
-
             $order = $this->orderService->createOrder(
                 user: $user,
-                guestCustomerId: $guestCustomerId,
+                guestCustomerId: null,
                 delivery: $delivery,
                 lines: $lines,
                 subtotal: $totals['subtotal'],
@@ -115,10 +100,8 @@ class CheckoutService
                 );
             }
 
-            if ($user !== null) {
-                $cart = $this->cartService->getOrCreateCart($user);
-                $this->cartService->clearItems($cart);
-            }
+            $cart = $this->cartService->getOrCreateCart($user);
+            $this->cartService->clearItems($cart);
 
             return $order->fresh(['items', 'statusLogs']);
         });
@@ -417,16 +400,16 @@ class CheckoutService
 
     private function assertMayOrder(?User $user): void
     {
-        if (! $this->settingsService->isShopVerificationRequired()) {
-            return;
-        }
-
         if ($user === null) {
             throw new BusinessException(
                 'Please log in to place an order.',
                 Response::HTTP_FORBIDDEN,
                 errorCode: 'login_required',
             );
+        }
+
+        if (! $this->settingsService->isShopVerificationRequired()) {
+            return;
         }
 
         if ($this->accountType($user) === AccountType::Customer) {

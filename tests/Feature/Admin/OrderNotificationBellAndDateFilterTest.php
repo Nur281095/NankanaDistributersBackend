@@ -152,3 +152,44 @@ it('filters orders by every status and can show all statuses again', function ()
     $component->filterTable('order_status', null)
         ->assertCanSeeTableRecords($orders);
 });
+
+it('restores the selected dates when the admin returns to the order list', function (): void {
+    $previousDate = now('Asia/Karachi')->subDay()->toDateString();
+
+    Livewire::test(ListOrders::class)
+        ->callAction('selectOrderDates', data: ['dates' => [$previousDate]])
+        ->assertSet('selectedDates', [$previousDate]);
+
+    Livewire::test(ListOrders::class)
+        ->assertSet('selectedDates', [$previousDate]);
+});
+
+it('prefers the dates in the URL over the remembered dates', function (): void {
+    $previousDate = now('Asia/Karachi')->subDay()->toDateString();
+    $olderDate = now('Asia/Karachi')->subDays(2)->toDateString();
+
+    Livewire::test(ListOrders::class)
+        ->callAction('selectOrderDates', data: ['dates' => [$previousDate]]);
+
+    Livewire::withQueryParams(['dates' => [$olderDate]])
+        ->test(ListOrders::class)
+        ->assertSet('selectedDates', [$olderDate]);
+});
+
+it('forgets the remembered dates when today is chosen so a new day shows that day', function (string $method): void {
+    $previousDate = now('Asia/Karachi')->subDay()->toDateString();
+
+    $component = Livewire::test(ListOrders::class)
+        ->callAction('selectOrderDates', data: ['dates' => [$previousDate]]);
+
+    if ($method === 'button') {
+        $component->callAction('showToday');
+    } else {
+        $component->callAction('selectOrderDates', data: ['dates' => [now('Asia/Karachi')->toDateString()]]);
+    }
+
+    $this->travel(1)->days();
+
+    Livewire::test(ListOrders::class)
+        ->assertSet('selectedDates', [now('Asia/Karachi')->toDateString()]);
+})->with(['button', 'picker']);

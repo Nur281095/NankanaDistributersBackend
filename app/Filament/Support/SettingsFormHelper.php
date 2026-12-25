@@ -29,13 +29,43 @@ class SettingsFormHelper
         'delivery_charges' => [
             'label' => 'Standard delivery charges',
             'group' => 'Delivery',
-            'helper' => 'Applied when the free delivery threshold is not met.',
+            'helper' => 'Applied when the free delivery threshold is not met. Use 0 for no delivery fee.',
+            'public' => true,
+        ],
+        'customer_markup_percent' => [
+            'label' => 'Customer markup percent',
+            'group' => 'Orders',
+            'helper' => 'Added to the shop price for products without their own customer price. 0 to 500; 0 hides those products from customers.',
+            'public' => false,
+        ],
+        'customer_delivery_charges' => [
+            'label' => 'Customer delivery charges',
+            'group' => 'Delivery',
+            'helper' => 'Replaces the standard charges for customer accounts while shop verification is required. Use 0 for no delivery fee.',
+            'public' => true,
+        ],
+        'tax_percent' => [
+            'label' => 'Order tax percent',
+            'group' => 'Orders',
+            'helper' => 'Percent added on top of the item total plus delivery. Example: 0.5 is half a percent. Use 0 to turn tax off.',
             'public' => true,
         ],
         'min_order_amount' => [
             'label' => 'Minimum order amount',
             'group' => 'Orders',
             'helper' => 'Checkout is blocked when the cart subtotal is below this amount.',
+            'public' => true,
+        ],
+        'customer_min_order_amount' => [
+            'label' => 'Customer minimum order amount',
+            'group' => 'Orders',
+            'helper' => 'Minimum cart subtotal for customer accounts while shop verification is required. Use 0 for no minimum.',
+            'public' => true,
+        ],
+        'customer_cod_max_amount' => [
+            'label' => 'Customer COD maximum',
+            'group' => 'Payments',
+            'helper' => 'Largest order total a customer account can pay by cash on delivery while shop verification is required. Use 0 for no limit.',
             'public' => true,
         ],
         'order_cancel_limit_minutes' => [
@@ -67,6 +97,12 @@ class SettingsFormHelper
             'group' => 'Payments',
             'helper' => 'Internal only. Marks COD orders as paid immediately on placement.',
             'public' => false,
+        ],
+        'shop_verification_required' => [
+            'label' => 'Shop verification required',
+            'group' => 'Orders',
+            'helper' => 'Orders require login. Shop accounts need an approved shop; customer accounts need a saved location in a delivery zone. Guests can still browse.',
+            'public' => true,
         ],
         'support_phone' => [
             'label' => 'Support phone',

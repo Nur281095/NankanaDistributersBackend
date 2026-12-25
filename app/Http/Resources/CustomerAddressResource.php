@@ -2,10 +2,12 @@
 
 namespace App\Http\Resources;
 
+use App\Models\CustomerAddress;
+use App\Services\DeliveryCoverageService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
-/** @mixin \App\Models\CustomerAddress */
+/** @mixin CustomerAddress */
 class CustomerAddressResource extends JsonResource
 {
     /**
@@ -14,6 +16,16 @@ class CustomerAddressResource extends JsonResource
     public function toArray(Request $request): array
     {
         return [
+            'location' => [
+                'latitude' => $this->latitude,
+                'longitude' => $this->longitude,
+                'gps_accuracy_m' => $this->gps_accuracy_m,
+                'captured_at' => $this->location_captured_at,
+                'saved_at' => $this->location_saved_at,
+                'landmark' => $this->landmark,
+                'location_revision' => $this->location_revision,
+                'coverage' => app(DeliveryCoverageService::class)->forAddress($this->resource),
+            ],
             'id' => $this->id,
             'label' => $this->label,
             'name' => $this->name,

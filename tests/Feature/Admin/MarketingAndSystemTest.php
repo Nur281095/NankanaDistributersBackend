@@ -7,6 +7,9 @@ use App\Enums\NotificationType;
 use App\Enums\OfferTargetType;
 use App\Enums\SettingType;
 use App\Exceptions\BusinessException;
+use App\Filament\Resources\AppNotificationResource;
+use App\Filament\Resources\SettingResource;
+use App\Filament\Resources\SettingResource\Pages\EditSetting;
 use App\Models\Admin;
 use App\Models\AppNotification;
 use App\Models\Brand;
@@ -23,10 +26,12 @@ use Database\Seeders\AdminSeeder;
 use Database\Seeders\DemoCatalogSeeder;
 use Database\Seeders\EmailTemplateSeeder;
 use Database\Seeders\SettingsSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Gate;
+use Livewire\Livewire;
 
-uses(Illuminate\Foundation\Testing\RefreshDatabase::class);
+uses(RefreshDatabase::class);
 
 beforeEach(function (): void {
     $this->seed([
@@ -38,6 +43,59 @@ beforeEach(function (): void {
 
     $this->admin = Admin::query()->where('email', 'admin@nankanadistributors.com')->firstOrFail();
 });
+
+it('opens the setting editor from the settings list and saves the value', function (string $key, string $label, string $value): void {
+    $this->actingAs($this->admin, 'admin');
+    $setting = Setting::query()->where('key', $key)->firstOrFail();
+    $editUrl = SettingResource::getUrl('edit', ['record' => $setting], panel: 'admin');
+
+    $this->get(SettingResource::getUrl(parameters: ['tableSearch' => $key], panel: 'admin'))
+        ->assertOk()
+        ->assertSee($editUrl);
+
+    $this->get($editUrl)
+        ->assertOk()
+        ->assertSee($label)
+        ->assertSee($setting->value);
+
+    Livewire::test(EditSetting::class, ['record' => $setting->getRouteKey()])
+        ->fillForm(['value' => $value])
+        ->call('save')
+        ->assertHasNoFormErrors()
+        ->assertRedirect(SettingResource::getUrl(panel: 'admin'));
+
+    expect($setting->refresh()->value)->toBe($value);
+})->with([
+    'business name' => ['business_name', 'Business name', 'Updated Business Name'],
+    'order tax percent' => ['tax_percent', 'Order tax percent', '2.75'],
+]);
+
+it('opens notification details from the notifications list', function (?array $data): void {
+    $this->actingAs($this->admin, 'admin');
+    $notification = AppNotification::query()->create([
+        'user_id' => User::factory()->create()->id,
+        'title' => 'Order update',
+        'message' => 'Your order has been packed.',
+        'type' => NotificationType::Order,
+        'data' => $data,
+    ]);
+    $viewUrl = AppNotificationResource::getUrl('view', ['record' => $notification], panel: 'admin');
+
+    $this->get(AppNotificationResource::getUrl(panel: 'admin'))
+        ->assertOk()
+        ->assertSee($viewUrl);
+
+    $response = $this->get($viewUrl)
+        ->assertOk()
+        ->assertSee($notification->message);
+
+    if ($data !== null) {
+        $response->assertSee(json_encode($data, JSON_PRETTY_PRINT));
+    }
+})->with([
+    'with payload' => [['order_id' => 101, 'order' => ['status' => 'packed']]],
+    'without payload' => [null],
+]);
 
 describe('Marketing and system admin policies', function (): void {
     it('allows active admins to manage offers and email templates', function (): void {

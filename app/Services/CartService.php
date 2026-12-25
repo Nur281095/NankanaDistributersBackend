@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\PriceAudience;
 use App\Exceptions\BusinessException;
 use App\Models\Cart;
 use App\Models\CartItem;
@@ -37,11 +38,11 @@ class CartService
         $this->assertQuantityWithinLimit($data['quantity']);
 
         return DB::transaction(function () use ($user, $data): Cart {
-            $product = $this->catalogService->findPurchasableProduct($data['product_id'], lockForUpdate: true);
+            $product = $this->catalogService->findPurchasableProduct($data['product_id'], lockForUpdate: true, user: $user);
             $this->catalogService->assertStockAvailable($product, $data['quantity']);
 
             $cart = $this->getOrCreateCart($user);
-            $price = $this->catalogService->salePrice($product);
+            $price = $this->catalogService->salePrice($product, $user);
 
             $existingItem = $cart->items()
                 ->where('product_id', $product->id)
@@ -74,13 +75,13 @@ class CartService
         $this->assertCartItemOwnedByUser($user, $cartItem);
         $this->assertQuantityWithinLimit($quantity);
 
-        return DB::transaction(function () use ($cartItem, $quantity): Cart {
-            $product = $this->catalogService->findPurchasableProduct($cartItem->product_id, lockForUpdate: true);
+        return DB::transaction(function () use ($user, $cartItem, $quantity): Cart {
+            $product = $this->catalogService->findPurchasableProduct($cartItem->product_id, lockForUpdate: true, user: $user);
             $this->catalogService->assertStockAvailable($product, $quantity);
 
             $cartItem->update([
                 'quantity' => $quantity,
-                'price' => $this->catalogService->salePrice($product),
+                'price' => $this->catalogService->salePrice($product, $user),
             ]);
 
             return $this->loadCartRelations($cartItem->cart->fresh());
@@ -110,13 +111,15 @@ class CartService
      *     product_id: int,
      *     product_name: string,
      *     sku_code: string,
+     *     unit: string|null,
      *     quantity: int,
      *     unit_price: string,
      *     line_total: string
      * }>
      */
-    public function checkoutLinesFromCart(Cart $cart): array
+    public function checkoutLinesFromCart(Cart $cart, ?User $user = null): array
     {
+        $audience = $this->catalogService->audience($user);
         $cart = $this->loadCartRelations($cart);
 
         if ($cart->items->isEmpty()) {
@@ -129,17 +132,23 @@ class CartService
         $lines = [];
 
         foreach ($cart->items as $item) {
-            $product = $this->catalogService->findPurchasableProduct($item->product_id);
+            $product = $this->catalogService->findPurchasableProduct($item->product_id, user: $user);
             $this->catalogService->assertStockAvailable($product, $item->quantity);
 
-            $unitPrice = $this->catalogService->salePrice($product);
+            $pricing = app(OfferPricingService::class)->price($product, $audience);
+            $unitPrice = $pricing['unit_price'];
 
             $lines[] = [
                 'product_id' => $product->id,
                 'product_name' => $product->name,
                 'sku_code' => $product->sku_code,
+                'unit' => $product->unit,
                 'quantity' => $item->quantity,
                 'unit_price' => $unitPrice,
+                'original_unit_price' => $pricing['regular_price'],
+                'unit_savings' => $pricing['unit_savings'],
+                'offer_id_snapshot' => $pricing['offer_id'],
+                'offer_title_snapshot' => $pricing['offer_title'],
                 'line_total' => bcmul($unitPrice, (string) $item->quantity, 2),
                 'product' => $product,
             ];
@@ -155,10 +164,27 @@ class CartService
 
     private function loadCartRelations(Cart $cart): Cart
     {
-        return $cart->load([
+        return $this->withoutHiddenItems($cart->load([
             'items.product.brand',
             'items.product.company',
-        ]);
+        ]));
+    }
+
+    /** Hidden items stay in the database but are left out of responses and checkout. */
+    public function withoutHiddenItems(Cart $cart, ?User $user = null): Cart
+    {
+        $audience = $this->catalogService->audience($user);
+
+        if ($audience === PriceAudience::Shop) {
+            return $cart;
+        }
+
+        $cart->loadMissing('items.product');
+
+        // A deleted product only has its stored price, which may be a shop price.
+        return $cart->setRelation('items', $cart->items
+            ->filter(fn (CartItem $item): bool => $item->product?->isVisibleTo($audience) === true)
+            ->values());
     }
 
     private function assertCartItemOwnedByUser(User $user, CartItem $cartItem): void

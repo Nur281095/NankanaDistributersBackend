@@ -10,6 +10,7 @@ use App\Filament\Forms\Components\PublicImageUpload;
 use App\Filament\Resources\HomeSectionResource\Pages;
 use App\Filament\Resources\HomeSectionResource\RelationManagers;
 use App\Models\HomeSection;
+use App\Services\PromoSliderService;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Forms\Get;
@@ -49,15 +50,13 @@ class HomeSectionResource extends Resource
                     ->schema([
                         Forms\Components\Select::make('type')
                             ->enum(HomeSectionType::class)
-                            ->options(collect(HomeSectionType::cases())->mapWithKeys(
-                                fn (HomeSectionType $type): array => [$type->value => Str::headline($type->value)]
-                            )->all())
+                            ->options(static::typeOptions())
                             ->required()
                             ->live()
                             ->native(false)
                             ->disabled(fn (string $operation): bool => $operation !== 'create')
                             ->dehydrated()
-                            ->helperText('Type cannot be changed after create. Create a new section instead.'),
+                            ->helperText('Type cannot be changed after create. Existing single promo banners can be converted from the section list.'),
                         Forms\Components\Toggle::make('is_active')
                             ->default(true)
                             ->required(),
@@ -96,7 +95,10 @@ class HomeSectionResource extends Resource
                     ]),
                 Forms\Components\Section::make('Slider settings')
                     ->relationship('slider')
-                    ->visible(fn (Get $get): bool => $get('type') === HomeSectionType::Slider->value)
+                    ->visible(fn (Get $get): bool => in_array($get('type'), [
+                        HomeSectionType::Slider->value,
+                        HomeSectionType::PromoSlider->value,
+                    ], true))
                     ->schema([
                         Forms\Components\Toggle::make('autoplay')
                             ->default(true)
@@ -108,9 +110,9 @@ class HomeSectionResource extends Resource
                             ->maxValue(60000)
                             ->default(4000)
                             ->required()
-                            ->helperText('Used when autoplay is enabled. Manage slides on the Slides tab after saving.'),
+                            ->helperText('Top slider is the tall header carousel. Bottom slider is the shorter strip further down the home screen.'),
                     ]),
-                Forms\Components\Section::make('Banner')
+                Forms\Components\Section::make('Single promo banner')
                     ->relationship('banner')
                     ->visible(fn (Get $get): bool => $get('type') === HomeSectionType::Banner->value)
                     ->schema([
@@ -138,7 +140,7 @@ class HomeSectionResource extends Resource
                     ->schema([
                         Infolists\Components\TextEntry::make('type')
                             ->badge()
-                            ->formatStateUsing(fn (HomeSectionType $state): string => Str::headline($state->value)),
+                            ->formatStateUsing(fn (HomeSectionType $state): string => static::typeLabel($state)),
                         Infolists\Components\IconEntry::make('is_active')
                             ->boolean(),
                         Infolists\Components\TextEntry::make('title')
@@ -157,7 +159,10 @@ class HomeSectionResource extends Resource
                     ]),
                 Infolists\Components\Section::make('Slider')
                     ->columns(2)
-                    ->visible(fn (HomeSection $record): bool => $record->type === HomeSectionType::Slider)
+                    ->visible(fn (HomeSection $record): bool => in_array($record->type, [
+                        HomeSectionType::Slider,
+                        HomeSectionType::PromoSlider,
+                    ], true))
                     ->schema([
                         Infolists\Components\IconEntry::make('slider.autoplay')
                             ->boolean(),
@@ -167,7 +172,7 @@ class HomeSectionResource extends Resource
                             ->label('Slides')
                             ->state(fn (HomeSection $record): int => $record->slider?->slides()->count() ?? 0),
                     ]),
-                Infolists\Components\Section::make('Banner')
+                Infolists\Components\Section::make('Single promo banner')
                     ->columns(2)
                     ->visible(fn (HomeSection $record): bool => $record->type === HomeSectionType::Banner)
                     ->schema([
@@ -214,7 +219,7 @@ class HomeSectionResource extends Resource
                     ->placeholder('Untitled'),
                 Tables\Columns\TextColumn::make('type')
                     ->badge()
-                    ->formatStateUsing(fn (HomeSectionType $state): string => Str::headline($state->value))
+                    ->formatStateUsing(fn (HomeSectionType $state): string => static::typeLabel($state))
                     ->sortable(),
                 Tables\Columns\TextColumn::make('product_source')
                     ->label('Source')
@@ -235,9 +240,7 @@ class HomeSectionResource extends Resource
             ])
             ->filters([
                 Tables\Filters\SelectFilter::make('type')
-                    ->options(collect(HomeSectionType::cases())->mapWithKeys(
-                        fn (HomeSectionType $type): array => [$type->value => Str::headline($type->value)]
-                    )->all()),
+                    ->options(static::typeOptions()),
                 Tables\Filters\TernaryFilter::make('is_active')
                     ->label('Active'),
                 Tables\Filters\TrashedFilter::make(),
@@ -255,6 +258,16 @@ class HomeSectionResource extends Resource
                     ->color('gray')
                     ->action(fn (HomeSection $record) => static::swapSortOrder($record, direction: 1))
                     ->visible(fn (HomeSection $record): bool => static::neighborSortOrder($record, direction: 1) !== null),
+                Tables\Actions\Action::make('convertToPromoSlider')
+                    ->label('Convert to promo slider')
+                    ->icon('heroicon-m-arrow-path-rounded-square')
+                    ->color('warning')
+                    ->requiresConfirmation()
+                    ->modalHeading('Convert this banner to a promo slider?')
+                    ->modalDescription('The current banner will become the first slide. You can add more promo slides immediately afterwards.')
+                    ->successNotificationTitle('Banner converted to a promo slider.')
+                    ->action(fn (HomeSection $record) => app(PromoSliderService::class)->convertBanner($record))
+                    ->visible(fn (HomeSection $record): bool => $record->type === HomeSectionType::Banner && filled($record->banner?->image)),
                 Tables\Actions\ViewAction::make(),
                 Tables\Actions\EditAction::make(),
             ])
@@ -284,6 +297,28 @@ class HomeSectionResource extends Resource
             ->orderBy('sort_order')
             ->orderBy('id')
             ->first();
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private static function typeOptions(): array
+    {
+        return collect(HomeSectionType::cases())->mapWithKeys(
+            fn (HomeSectionType $type): array => [$type->value => static::typeLabel($type)]
+        )->all();
+    }
+
+    private static function typeLabel(HomeSectionType|string $type): string
+    {
+        $value = $type instanceof HomeSectionType ? $type->value : $type;
+
+        return match ($value) {
+            HomeSectionType::Slider->value => 'Top slider',
+            HomeSectionType::PromoSlider->value => 'Bottom slider',
+            HomeSectionType::Banner->value => 'Single promo banner',
+            default => Str::headline($value),
+        };
     }
 
     private static function swapSortOrder(HomeSection $record, int $direction): void

@@ -89,6 +89,38 @@ class InventoryService
         ]);
     }
 
+    /**
+     * Sets the product's sellable stock to zero. No-op when it is already zero.
+     */
+    public function zeroForOutOfStock(Product $product, int $orderId, ?Admin $admin = null): ?InventoryLog
+    {
+        return DB::transaction(function () use ($product, $orderId, $admin): ?InventoryLog {
+            $lockedProduct = Product::withTrashed()
+                ->lockForUpdate()
+                ->whereKey($product->id)
+                ->first();
+
+            if ($lockedProduct === null || $lockedProduct->stock_quantity === 0) {
+                return null;
+            }
+
+            $oldQuantity = $lockedProduct->stock_quantity;
+            $lockedProduct->update(['stock_quantity' => 0]);
+
+            return InventoryLog::query()->create([
+                'product_id' => $lockedProduct->id,
+                'admin_id' => $admin?->id,
+                'type' => InventoryLogType::OutOfStock,
+                'old_quantity' => $oldQuantity,
+                'new_quantity' => 0,
+                'quantity_difference' => -$oldQuantity,
+                'reference_type' => 'order',
+                'reference_id' => $orderId,
+                'note' => 'Stock set to 0 because the item is out of stock on an order.',
+            ]);
+        });
+    }
+
     public function restoreForCancelledOrder(Product $product, int $quantity, int $orderId): void
     {
         $lockedProduct = Product::query()

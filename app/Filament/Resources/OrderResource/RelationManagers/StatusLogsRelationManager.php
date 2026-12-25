@@ -26,10 +26,10 @@ class StatusLogsRelationManager extends RelationManager
                 Tables\Columns\TextColumn::make('old_status')
                     ->badge()
                     ->placeholder('—')
-                    ->formatStateUsing(fn (?OrderStatus $state): string => $state ? Str::headline($state->value) : '—'),
+                    ->formatStateUsing(fn (?OrderStatus $state): string => $state ? $state->label() : '—'),
                 Tables\Columns\TextColumn::make('new_status')
                     ->badge()
-                    ->formatStateUsing(fn (OrderStatus $state): string => Str::headline($state->value)),
+                    ->formatStateUsing(fn (OrderStatus $state): string => $state->label()),
                 Tables\Columns\TextColumn::make('changed_by_type')
                     ->label('Changed by')
                     ->formatStateUsing(fn (ChangedByType $state): string => Str::headline($state->value)),

@@ -4,6 +4,7 @@ namespace App\Filament\Resources\CompanyResource\RelationManagers;
 
 use App\Enums\CatalogStatus;
 use App\Filament\Forms\Components\PublicImageUpload;
+use App\Filament\Resources\BrandResource;
 use App\Filament\Support\CatalogFormHelper;
 use App\Models\Brand;
 use Filament\Forms;
@@ -51,6 +52,9 @@ class BrandsRelationManager extends RelationManager
     {
         return $table
             ->recordTitleAttribute('name')
+            ->recordUrl(fn (Brand $record): string => BrandResource::getUrl('view', [
+                'record' => $record,
+            ]))
             ->defaultSort('sort_order', 'asc')
             ->columns([
                 Tables\Columns\TextColumn::make('sort_order')

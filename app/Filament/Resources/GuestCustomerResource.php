@@ -3,12 +3,15 @@
 namespace App\Filament\Resources;
 
 use App\Filament\Resources\GuestCustomerResource\Pages;
+use App\Filament\Support\CustomerIdentity;
 use App\Models\GuestCustomer;
 use Filament\Infolists;
 use Filament\Infolists\Infolist;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
+use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Database\Eloquent\Model;
 
 class GuestCustomerResource extends Resource
 {
@@ -38,7 +41,7 @@ class GuestCustomerResource extends Resource
                 Infolists\Components\Section::make('Guest details')
                     ->columns(2)
                     ->schema([
-                        Infolists\Components\TextEntry::make('name'),
+                        CustomerIdentity::entry('name')->label('Guest customer')->columnSpanFull(),
                         Infolists\Components\TextEntry::make('phone'),
                         Infolists\Components\TextEntry::make('email')
                             ->placeholder('—'),
@@ -46,9 +49,9 @@ class GuestCustomerResource extends Resource
                             ->placeholder('—'),
                         Infolists\Components\TextEntry::make('address')
                             ->columnSpanFull(),
-                        Infolists\Components\TextEntry::make('convertedUser.name')
+                        CustomerIdentity::entry('convertedUser.name', fn (GuestCustomer $record) => $record->convertedUser)
                             ->label('Converted user')
-                            ->placeholder('Not converted'),
+                            ->viewData(['emptyLabel' => 'Not converted']),
                         Infolists\Components\TextEntry::make('orders_count')
                             ->label('Orders')
                             ->state(fn (GuestCustomer $record): int => $record->orders()->count()),
@@ -63,7 +66,8 @@ class GuestCustomerResource extends Resource
         return $table
             ->defaultSort('created_at', 'desc')
             ->columns([
-                Tables\Columns\TextColumn::make('name')
+                CustomerIdentity::column('name')
+                    ->label('Guest customer')
                     ->searchable()
                     ->sortable(),
                 Tables\Columns\TextColumn::make('phone')
@@ -109,5 +113,10 @@ class GuestCustomerResource extends Resource
     public static function getGloballySearchableAttributes(): array
     {
         return ['name', 'phone', 'email'];
+    }
+
+    public static function getGlobalSearchResultTitle(Model $record): string|Htmlable
+    {
+        return CustomerIdentity::title($record);
     }
 }

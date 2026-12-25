@@ -11,6 +11,7 @@ class DatabaseSeeder extends Seeder
         $this->call([
             AdminSeeder::class,
             SettingsSeeder::class,
+            DeliveryZoneSeeder::class,
             EmailTemplateSeeder::class,
             DemoCatalogSeeder::class,
             HomeSectionsSeeder::class,

@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\BrandResource\Pages;
 
 use App\Filament\Concerns\NormalizesCatalogSlug;
+use App\Filament\Concerns\RedirectsToResourceIndex;
 use App\Filament\Resources\BrandResource;
 use Filament\Actions;
 use Filament\Resources\Pages\EditRecord;
@@ -10,6 +11,7 @@ use Filament\Resources\Pages\EditRecord;
 class EditBrand extends EditRecord
 {
     use NormalizesCatalogSlug;
+    use RedirectsToResourceIndex;
 
     protected static string $resource = BrandResource::class;
 

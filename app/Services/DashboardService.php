@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\OrderPaymentStatus;
 use App\Enums\OrderStatus;
+use App\Models\Admin;
 use App\Models\AppNotification;
 use App\Models\Order;
 use App\Models\OrderItem;
@@ -161,6 +162,7 @@ class DashboardService
             ->join('orders', 'orders.id', '=', 'order_items.order_id')
             ->whereBetween('orders.created_at', [$start, $end])
             ->where('orders.order_status', '!=', OrderStatus::Cancelled)
+            ->where('order_items.is_out_of_stock', false)
             ->groupBy('order_items.product_name', 'order_items.sku_code')
             ->orderByDesc('total_quantity')
             ->limit($limit)
@@ -195,11 +197,16 @@ class DashboardService
         return Product::query()->lowStock()->count();
     }
 
-    public function unreadAdminNotificationsCount(): int
+    public function unreadAdminNotificationsCount(?Admin $admin = null): int
     {
-        return AppNotification::query()
-            ->whereNotNull('admin_id')
+        $query = AppNotification::query()
             ->where('is_read', false)
-            ->count();
+            ->whereNotNull('admin_id');
+
+        if ($admin !== null) {
+            $query->where('admin_id', $admin->id);
+        }
+
+        return $query->count();
     }
 }

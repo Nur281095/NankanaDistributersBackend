@@ -57,12 +57,28 @@ class ProductResource extends Resource
                         Infolists\Components\TextEntry::make('description')
                             ->placeholder('—')
                             ->columnSpanFull(),
-                        Infolists\Components\TextEntry::make('regular_price')->money('PKR'),
-                        Infolists\Components\TextEntry::make('sale_price')->money('PKR')->placeholder('—'),
+                        Infolists\Components\TextEntry::make('regular_price')->label('Shop price')->money('PKR'),
+                        Infolists\Components\TextEntry::make('sale_price')->label('Shop sale price')->money('PKR')->placeholder('—'),
+                        Infolists\Components\TextEntry::make('customer_price')->money('PKR')->placeholder('—'),
+                        Infolists\Components\TextEntry::make('customer_sale_price')->money('PKR')->placeholder('—'),
+                        Infolists\Components\IconEntry::make('is_on_sale')
+                            ->label('On sale')
+                            ->boolean(),
                         Infolists\Components\TextEntry::make('stock_quantity')->label('Stock'),
+                        Infolists\Components\TextEntry::make('items_per_carton')
+                            ->label('Items per pack')
+                            ->placeholder('—'),
+                        Infolists\Components\TextEntry::make('pack_label')
+                            ->label('Pack name')
+                            ->placeholder('—'),
                         Infolists\Components\TextEntry::make('status')
                             ->badge()
                             ->formatStateUsing(fn (CatalogStatus $state): string => Str::headline($state->value)),
+                        Infolists\Components\IconEntry::make('is_featured')->boolean(),
+                        Infolists\Components\IconEntry::make('is_new_arrival')
+                            ->label('New arrival')
+                            ->boolean(),
+                        Infolists\Components\IconEntry::make('is_suggested')->boolean(),
                     ]),
             ]);
     }
@@ -71,6 +87,7 @@ class ProductResource extends Resource
     {
         return $table
             ->defaultSort('sort_order', 'asc')
+            ->persistFiltersInSession()
             ->recordClasses(fn (Product $record): ?string => LowStockRow::classes($record))
             ->columns([
                 Tables\Columns\TextColumn::make('sort_order')
@@ -101,6 +118,15 @@ class ProductResource extends Resource
                 Tables\Columns\TextColumn::make('regular_price')
                     ->money('PKR')
                     ->toggleable(isToggledHiddenByDefault: true),
+                Tables\Columns\TextColumn::make('customer_price')
+                    ->label('Customer price')
+                    ->money('PKR')
+                    ->state(fn (Product $record): string|float|null => $record->customer_price !== null
+                        ? max((float) $record->customer_price, (float) $record->regular_price)
+                        : ProductForm::markupPrice($record->regular_price))
+                    ->description(fn (Product $record): ?string => $record->customer_price === null
+                        && ProductForm::markupPrice($record->regular_price) !== null ? 'From markup' : null)
+                    ->placeholder('Hidden'),
                 Tables\Columns\TextColumn::make('purchase_price')
                     ->money('PKR')
                     ->toggleable(isToggledHiddenByDefault: true),
@@ -110,7 +136,22 @@ class ProductResource extends Resource
                     ->color(fn (Product $record): string => $record->isLowStock()
                         ? 'danger'
                         : 'success'),
+                Tables\Columns\TextColumn::make('items_per_carton')
+                    ->label('Packing')
+                    ->formatStateUsing(fn (int $state, Product $record): string => sprintf(
+                        '%d / %s',
+                        $state,
+                        Str::lower($record->pack_label ?? 'Carton'),
+                    ))
+                    ->placeholder('—')
+                    ->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\IconColumn::make('is_featured')
+                    ->boolean(),
+                Tables\Columns\IconColumn::make('is_on_sale')
+                    ->label('On sale')
+                    ->boolean(),
+                Tables\Columns\IconColumn::make('is_new_arrival')
+                    ->label('New')
                     ->boolean(),
                 Tables\Columns\IconColumn::make('is_suggested')
                     ->boolean(),
@@ -136,6 +177,10 @@ class ProductResource extends Resource
                         fn (CatalogStatus $status): array => [$status->value => Str::headline($status->value)]
                     )->all()),
                 Tables\Filters\TernaryFilter::make('is_featured'),
+                Tables\Filters\TernaryFilter::make('is_on_sale')
+                    ->label('On sale'),
+                Tables\Filters\TernaryFilter::make('is_new_arrival')
+                    ->label('New arrival'),
                 Tables\Filters\TernaryFilter::make('is_suggested'),
                 Tables\Filters\Filter::make('low_stock')
                     ->label('Low stock')

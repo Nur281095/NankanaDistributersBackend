@@ -2,7 +2,10 @@
 
 namespace App\Filament\Resources;
 
+use App\Enums\PaymentMethod;
+use App\Enums\PaymentStatus;
 use App\Filament\Resources\PaymentResource\Pages;
+use App\Filament\Support\CustomerIdentity;
 use App\Filament\Support\OrderPresentation;
 use App\Models\Payment;
 use Filament\Forms;
@@ -11,6 +14,7 @@ use Filament\Infolists\Infolist;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Str;
 
 class PaymentResource extends Resource
@@ -41,7 +45,7 @@ class PaymentResource extends Resource
                     ->schema([
                         Infolists\Components\TextEntry::make('order.order_number')
                             ->label('Order'),
-                        Infolists\Components\TextEntry::make('order.customer_name')
+                        CustomerIdentity::entry('order.customer_name')
                             ->label('Customer'),
                         Infolists\Components\TextEntry::make('payment_method')
                             ->badge()
@@ -77,6 +81,7 @@ class PaymentResource extends Resource
     {
         return $table
             ->defaultSort('created_at', 'desc')
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('order.user'))
             ->columns([
                 Tables\Columns\TextColumn::make('created_at')
                     ->dateTime()
@@ -85,10 +90,11 @@ class PaymentResource extends Resource
                     ->label('Order')
                     ->searchable()
                     ->sortable(),
-                Tables\Columns\TextColumn::make('order.customer_name')
+                CustomerIdentity::column('order.customer_name')
                     ->label('Customer')
-                    ->searchable()
-                    ->toggleable(isToggledHiddenByDefault: true),
+                    ->searchable(query: fn (Builder $query, string $search): Builder => $query
+                        ->whereHas('order', fn (Builder $order): Builder => CustomerIdentity::searchOrder($order, $search)))
+                    ->toggleable(),
                 Tables\Columns\TextColumn::make('payment_method')
                     ->badge()
                     ->formatStateUsing(fn ($state): string => Str::headline($state->value))
@@ -114,11 +120,11 @@ class PaymentResource extends Resource
             ])
             ->filters([
                 Tables\Filters\SelectFilter::make('payment_status')
-                    ->options(collect(\App\Enums\PaymentStatus::cases())->mapWithKeys(
+                    ->options(collect(PaymentStatus::cases())->mapWithKeys(
                         fn ($status): array => [$status->value => Str::headline($status->value)]
                     )->all()),
                 Tables\Filters\SelectFilter::make('payment_method')
-                    ->options(collect(\App\Enums\PaymentMethod::cases())->mapWithKeys(
+                    ->options(collect(PaymentMethod::cases())->mapWithKeys(
                         fn ($method): array => [$method->value => Str::headline($method->value)]
                     )->all()),
                 Tables\Filters\Filter::make('created_at')
@@ -142,8 +148,13 @@ class PaymentResource extends Resource
             ])
             ->actions([
                 Tables\Actions\ViewAction::make(),
+                Tables\Actions\DeleteAction::make(),
             ])
-            ->bulkActions([]);
+            ->bulkActions([
+                Tables\Actions\BulkActionGroup::make([
+                    Tables\Actions\DeleteBulkAction::make(),
+                ]),
+            ]);
     }
 
     public static function getRelations(): array

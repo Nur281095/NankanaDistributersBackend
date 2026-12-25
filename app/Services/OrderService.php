@@ -2,7 +2,10 @@
 
 namespace App\Services;
 
+use App\Enums\AccountType;
+use App\Enums\AdminStatus;
 use App\Enums\ChangedByType;
+use App\Enums\NotificationType;
 use App\Enums\OrderPaymentStatus;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentMethod;
@@ -35,6 +38,7 @@ class OrderService
         ],
         'cancelled' => [
             OrderStatus::Cancelled,
+            OrderStatus::OutOfStock,
         ],
     ];
 
@@ -59,6 +63,8 @@ class OrderService
     public function __construct(
         private readonly SettingsService $settingsService,
         private readonly InventoryService $inventoryService,
+        private readonly OrderTotalsCalculator $orderTotalsCalculator,
+        private readonly NotificationService $notificationService,
     ) {}
 
     /**
@@ -77,7 +83,10 @@ class OrderService
     {
         return $order->payment_method === PaymentMethod::Cod
             && $order->payment_status === OrderPaymentStatus::CodPending
-            && $order->order_status !== OrderStatus::Cancelled;
+            && ! in_array($order->order_status, [
+                OrderStatus::Cancelled,
+                OrderStatus::OutOfStock,
+            ], true);
     }
 
     public function generateOrderNumber(): string
@@ -114,7 +123,10 @@ class OrderService
     {
         $order = Order::query()
             ->where('user_id', $user->id)
-            ->with(['items', 'statusLogs' => fn ($query) => $query->orderBy('created_at')])
+            ->with([
+                'items.product',
+                'statusLogs' => fn ($query) => $query->orderBy('created_at'),
+            ])
             ->whereKey($orderId)
             ->first();
 
@@ -130,34 +142,35 @@ class OrderService
 
     public function cancelOrder(User $user, Order $order): Order
     {
-        if ($order->user_id !== $user->id) {
-            throw new BusinessException(
-                'Order not found.',
-                Response::HTTP_NOT_FOUND,
-            );
-        }
-
-        if ($order->order_status !== OrderStatus::Received) {
-            throw new BusinessException(
-                'This order can no longer be cancelled.',
-                Response::HTTP_UNPROCESSABLE_ENTITY,
-            );
-        }
-
-        if ($order->cancellation_deadline === null || now()->greaterThan($order->cancellation_deadline)) {
-            throw new BusinessException(
-                'The cancellation window has expired.',
-                Response::HTTP_UNPROCESSABLE_ENTITY,
-            );
-        }
-
         return DB::transaction(function () use ($user, $order): Order {
-            return $this->performCancellation(
+            $order = Order::query()->lockForUpdate()->findOrFail($order->id);
+            if ($order->user_id !== $user->id) {
+                throw new BusinessException('Order not found.', Response::HTTP_NOT_FOUND);
+            }
+
+            if ($order->order_status !== OrderStatus::Received) {
+                throw new BusinessException('This order can no longer be cancelled.', Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+
+            if ($order->cancellation_deadline === null || now()->greaterThan($order->cancellation_deadline)) {
+                throw new BusinessException('The cancellation window has expired.', Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+
+            $oldStatus = $order->order_status;
+            $cancelledOrder = $this->performCancellation(
                 order: $order,
                 changedBy: $user->id,
                 changedByType: ChangedByType::Customer,
                 note: 'Order cancelled by customer.',
             );
+
+            $this->notifyAdminsOfStatusChange(
+                order: $cancelledOrder,
+                oldStatus: $oldStatus,
+                newStatus: OrderStatus::Cancelled,
+            );
+
+            return $cancelledOrder;
         });
     }
 
@@ -167,32 +180,21 @@ class OrderService
         Admin $admin,
         ?string $note = null,
     ): Order {
-        if ($order->order_status === null) {
-            throw new BusinessException(
-                'Order status is missing.',
-                Response::HTTP_UNPROCESSABLE_ENTITY,
-            );
-        }
-
-        $allowed = self::ADMIN_TRANSITIONS[$order->order_status->value] ?? [];
-
-        if (! in_array($newStatus, $allowed, true)) {
-            throw new BusinessException(
-                sprintf(
-                    'Cannot change order status from %s to %s.',
-                    $order->order_status->value,
-                    $newStatus->value,
-                ),
-                Response::HTTP_UNPROCESSABLE_ENTITY,
-            );
-        }
-
-        if ($newStatus === OrderStatus::Cancelled) {
-            return $this->cancelOrderByAdmin($order, $admin, $note);
-        }
-
         return DB::transaction(function () use ($order, $newStatus, $admin, $note): Order {
+            $order = Order::query()->lockForUpdate()->findOrFail($order->id);
             $oldStatus = $order->order_status;
+            if ($oldStatus === null) {
+                throw new BusinessException('Order status is missing.', Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+            if (! in_array($newStatus, $this->allowedNextStatuses($order), true)) {
+                throw new BusinessException(
+                    sprintf('Cannot change order status from %s to %s.', $oldStatus->value, $newStatus->value),
+                    Response::HTTP_UNPROCESSABLE_ENTITY,
+                );
+            }
+            if ($newStatus === OrderStatus::Cancelled) {
+                return $this->cancelOrderByAdmin($order, $admin, $note);
+            }
 
             $updates = ['order_status' => $newStatus];
 
@@ -211,30 +213,39 @@ class OrderService
                 note: $note ?? sprintf('Order marked as %s.', str_replace('_', ' ', $newStatus->value)),
             );
 
+            $this->notifyAdminsOfStatusChange(
+                order: $order,
+                oldStatus: $oldStatus,
+                newStatus: $newStatus,
+            );
+
             return $order->fresh(['items', 'payments', 'statusLogs', 'user']);
         });
     }
 
     public function cancelOrderByAdmin(Order $order, Admin $admin, ?string $note = null): Order
     {
-        if (! in_array($order->order_status, [
-            OrderStatus::Received,
-            OrderStatus::Packed,
-            OrderStatus::OnWay,
-        ], true)) {
-            throw new BusinessException(
-                'This order can no longer be cancelled.',
-                Response::HTTP_UNPROCESSABLE_ENTITY,
-            );
-        }
-
         return DB::transaction(function () use ($order, $admin, $note): Order {
-            return $this->performCancellation(
+            $order = Order::query()->lockForUpdate()->findOrFail($order->id);
+            if (! in_array(OrderStatus::Cancelled, $this->allowedNextStatuses($order), true)) {
+                throw new BusinessException('This order can no longer be cancelled.', Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+
+            $oldStatus = $order->order_status;
+            $cancelledOrder = $this->performCancellation(
                 order: $order,
                 changedBy: $admin->id,
                 changedByType: ChangedByType::Admin,
                 note: $note ?? 'Order cancelled by admin.',
             );
+
+            $this->notifyAdminsOfStatusChange(
+                order: $cancelledOrder,
+                oldStatus: $oldStatus,
+                newStatus: OrderStatus::Cancelled,
+            );
+
+            return $cancelledOrder;
         });
     }
 
@@ -345,6 +356,7 @@ class OrderService
      *     product_id: int,
      *     product_name: string,
      *     sku_code: string,
+     *     unit?: string|null,
      *     quantity: int,
      *     unit_price: string,
      *     line_total: string,
@@ -366,6 +378,8 @@ class OrderService
         array $lines,
         string $subtotal,
         string $deliveryCharges,
+        string $taxPercent,
+        string $taxAmount,
         string $grandTotal,
         PaymentMethod $paymentMethod,
         ?string $notes = null,
@@ -385,9 +399,14 @@ class OrderService
             'delivery_address' => $delivery['address'],
             'city' => $delivery['city'] ?? null,
             'area' => $delivery['area'] ?? null,
+            'account_type' => $user?->account_type ?? AccountType::Shop,
+            'delivery_latitude' => $delivery['latitude'] ?? null,
+            'delivery_longitude' => $delivery['longitude'] ?? null,
             'subtotal' => $subtotal,
             'delivery_charges' => $deliveryCharges,
             'discount_amount' => '0.00',
+            'tax_percent' => $taxPercent,
+            'tax_amount' => $taxAmount,
             'grand_total' => $grandTotal,
             'payment_method' => $paymentMethod,
             'payment_status' => $orderPaymentStatus,
@@ -402,8 +421,13 @@ class OrderService
                 'product_id' => $line['product_id'],
                 'product_name' => $line['product_name'],
                 'sku_code' => $line['sku_code'],
+                'unit' => $line['unit'] ?? null,
                 'quantity' => $line['quantity'],
                 'unit_price' => $line['unit_price'],
+                'original_unit_price' => $line['original_unit_price'] ?? null,
+                'unit_savings' => $line['unit_savings'] ?? null,
+                'offer_id_snapshot' => $line['offer_id_snapshot'] ?? null,
+                'offer_title_snapshot' => $line['offer_title_snapshot'] ?? null,
                 'total_price' => $line['line_total'],
             ]);
         }
@@ -426,7 +450,9 @@ class OrderService
             note: 'Order placed.',
         );
 
-        return $order->load(['items', 'statusLogs']);
+        $this->notifyAdminsOfNewOrder($order);
+
+        return $order->load(['items.product', 'statusLogs']);
     }
 
     public function recordStatusChange(
@@ -437,7 +463,7 @@ class OrderService
         ChangedByType $changedByType,
         ?string $note = null,
     ): OrderStatusLog {
-        return OrderStatusLog::query()->create([
+        $transition = OrderStatusLog::query()->create([
             'order_id' => $order->id,
             'old_status' => $oldStatus,
             'new_status' => $newStatus,
@@ -445,6 +471,12 @@ class OrderService
             'changed_by_type' => $changedByType,
             'note' => $note,
         ]);
+
+        if ($order->user_id !== null) {
+            $this->notificationService->queueOrderStatusChange($order->user_id, $transition);
+        }
+
+        return $transition;
     }
 
     private function performCancellation(
@@ -476,7 +508,90 @@ class OrderService
             note: $note,
         );
 
-        return $order->fresh(['items', 'payments', 'statusLogs']);
+        return $order->fresh(['items.product', 'payments', 'statusLogs']);
+    }
+
+    public function otherOpenOrdersForProduct(int $productId, int $exceptOrderId): int
+    {
+        return Order::query()
+            ->whereKeyNot($exceptOrderId)
+            ->whereIn('order_status', [
+                OrderStatus::Received,
+                OrderStatus::Packed,
+                OrderStatus::OnWay,
+            ])
+            ->whereHas('items', function ($query) use ($productId): void {
+                $query->where('product_id', $productId)
+                    ->where('is_out_of_stock', false);
+            })
+            ->count();
+    }
+
+    public function markItemOutOfStock(Order $order, OrderItem $item, Admin $admin): Order
+    {
+        return DB::transaction(function () use ($order, $item, $admin): Order {
+            $lockedOrder = Order::query()->lockForUpdate()->findOrFail($order->id);
+            $lockedItem = OrderItem::query()->lockForUpdate()->findOrFail($item->id);
+
+            if ($lockedItem->order_id !== $lockedOrder->id) {
+                throw new BusinessException(
+                    'This item does not belong to the order.',
+                    Response::HTTP_UNPROCESSABLE_ENTITY,
+                );
+            }
+
+            if (! in_array($lockedOrder->order_status, [
+                OrderStatus::Received,
+                OrderStatus::Packed,
+                OrderStatus::OnWay,
+            ], true)) {
+                throw new BusinessException(
+                    'This order can no longer be changed.',
+                    Response::HTTP_UNPROCESSABLE_ENTITY,
+                );
+            }
+
+            if ($lockedItem->is_out_of_stock) {
+                throw new BusinessException(
+                    'This item is already out of stock.',
+                    Response::HTTP_UNPROCESSABLE_ENTITY,
+                );
+            }
+
+            if ($lockedItem->product_id === null) {
+                throw new BusinessException(
+                    'This item is no longer linked to a product.',
+                    Response::HTTP_UNPROCESSABLE_ENTITY,
+                );
+            }
+
+            $product = Product::withTrashed()->find($lockedItem->product_id);
+
+            if ($product === null) {
+                throw new BusinessException(
+                    'This item is no longer linked to a product.',
+                    Response::HTTP_UNPROCESSABLE_ENTITY,
+                );
+            }
+
+            $this->inventoryService->zeroForOutOfStock($product, $lockedOrder->id, $admin);
+            $lockedItem->update(['is_out_of_stock' => true]);
+
+            return $this->recalculateAfterOutOfStock($lockedOrder, $lockedItem, $admin);
+        });
+    }
+
+    /**
+     * Put pieces back when an order that still holds stock is removed.
+     * Cancelled orders already restored stock. Out-of-stock lines stay at zero.
+     */
+    public function restoreStockHeldByOrder(Order $order): void
+    {
+        if ($order->order_status === OrderStatus::Cancelled) {
+            return;
+        }
+
+        $this->restoreStockForCancelledOrder($order);
     }
 
     private function restoreStockForCancelledOrder(Order $order): void
@@ -484,7 +599,7 @@ class OrderService
         $order->load(['items.product']);
 
         foreach ($order->items as $item) {
-            if ($item->product_id === null) {
+            if ($item->is_out_of_stock || $item->product_id === null) {
                 continue;
             }
 
@@ -499,6 +614,179 @@ class OrderService
                     quantity: $item->quantity,
                     orderId: $order->id,
                 );
+            }
+        }
+    }
+
+    private function recalculateAfterOutOfStock(Order $order, OrderItem $item, Admin $admin): Order
+    {
+        $order->load('items');
+        $previousGrand = bcadd((string) $order->grand_total, '0', 2);
+        $oldStatus = $order->order_status;
+        $supplied = $order->items->where('is_out_of_stock', false);
+        $allOut = $supplied->isEmpty();
+
+        if ($allOut) {
+            $newGrand = '0.00';
+            $order->update([
+                'subtotal' => '0.00',
+                'delivery_charges' => '0.00',
+                'tax_amount' => '0.00',
+                'grand_total' => $newGrand,
+                'order_status' => OrderStatus::OutOfStock,
+            ]);
+        } else {
+            $subtotal = '0.00';
+
+            foreach ($supplied as $suppliedItem) {
+                $subtotal = bcadd($subtotal, (string) $suppliedItem->total_price, 2);
+            }
+
+            $totals = $this->orderTotalsCalculator->fromSubtotal(
+                $subtotal,
+                accountType: $order->account_type ?? AccountType::Shop,
+            );
+            $newGrand = $totals['grand_total'];
+            $order->update([
+                'subtotal' => $totals['subtotal'],
+                'delivery_charges' => $totals['delivery_charges'],
+                'tax_percent' => $totals['tax_percent'],
+                'tax_amount' => $totals['tax_amount'],
+                'grand_total' => $newGrand,
+            ]);
+        }
+
+        $this->syncPaymentToNewTotal($order, $previousGrand, $newGrand);
+
+        $note = $allOut
+            ? 'All remaining items are out of stock.'
+            : sprintf('%s is out of stock and will not be supplied.', $item->product_name);
+
+        $this->recordStatusChange(
+            order: $order,
+            oldStatus: $oldStatus,
+            newStatus: $order->order_status ?? $oldStatus,
+            changedBy: $admin->id,
+            changedByType: ChangedByType::Admin,
+            note: $note,
+        );
+
+        if ($oldStatus !== $order->order_status) {
+            $this->notifyAdminsOfStatusChange(
+                order: $order,
+                oldStatus: $oldStatus,
+                newStatus: $order->order_status,
+            );
+        }
+
+        return $order->fresh(['items.product', 'payments', 'statusLogs', 'user']);
+    }
+
+    private function notifyAdminsOfNewOrder(Order $order): void
+    {
+        $this->notifyAdminsAfterCommit(
+            orderId: $order->id,
+            title: 'New order '.$order->order_number,
+            message: sprintf(
+                '%s placed %s for PKR %s.',
+                $order->customer_name,
+                $order->order_number,
+                number_format((float) $order->grand_total, 2),
+            ),
+            data: [
+                'event' => 'order_created',
+                'order_id' => $order->id,
+                'order_number' => $order->order_number,
+            ],
+        );
+    }
+
+    private function notifyAdminsOfStatusChange(
+        Order $order,
+        ?OrderStatus $oldStatus,
+        ?OrderStatus $newStatus,
+        ?int $excludedAdminId = null,
+    ): void {
+        if ($newStatus === null) {
+            return;
+        }
+
+        $this->notifyAdminsAfterCommit(
+            orderId: $order->id,
+            title: 'Order status updated',
+            message: sprintf(
+                '%s changed from %s to %s.',
+                $order->order_number,
+                $oldStatus?->label() ?? 'Unknown',
+                $newStatus->label(),
+            ),
+            data: [
+                'event' => 'order_status_changed',
+                'order_id' => $order->id,
+                'order_number' => $order->order_number,
+                'old_status' => $oldStatus?->value,
+                'new_status' => $newStatus->value,
+            ],
+            excludedAdminId: $excludedAdminId,
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function notifyAdminsAfterCommit(
+        int $orderId,
+        string $title,
+        string $message,
+        array $data,
+        ?int $excludedAdminId = null,
+    ): void {
+        DB::afterCommit(function () use ($orderId, $title, $message, $data, $excludedAdminId): void {
+            Admin::query()
+                ->where('status', AdminStatus::Active->value)
+                ->when(
+                    $excludedAdminId !== null,
+                    fn ($query) => $query->whereKeyNot($excludedAdminId),
+                )
+                ->each(function (Admin $admin) use ($orderId, $title, $message, $data): void {
+                    $this->notificationService->createForAdmin(
+                        admin: $admin,
+                        title: $title,
+                        message: $message,
+                        type: NotificationType::Order,
+                        data: $data,
+                        referenceType: 'order',
+                        referenceId: $orderId,
+                    );
+                });
+        });
+    }
+
+    private function syncPaymentToNewTotal(Order $order, string $previousGrand, string $newGrand): void
+    {
+        $drop = bcsub($previousGrand, $newGrand, 2);
+
+        if (bccomp($drop, '0', 2) <= 0) {
+            return;
+        }
+
+        $order->load('payments');
+        $alreadyPaid = $order->payment_status === OrderPaymentStatus::Paid
+            || $order->payments->contains(
+                fn (Payment $payment): bool => $payment->payment_status === PaymentStatus::Paid
+            );
+
+        if ($alreadyPaid) {
+            $order->update([
+                'refund_due' => bcadd((string) $order->refund_due, $drop, 2),
+            ]);
+
+            return;
+        }
+
+        foreach ($order->payments as $payment) {
+            if ($payment->payment_status === PaymentStatus::Pending) {
+                $payment->update(['amount' => $newGrand]);
             }
         }
     }

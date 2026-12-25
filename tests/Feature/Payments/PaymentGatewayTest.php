@@ -302,12 +302,14 @@ describe('Easypaisa callbacks', function (): void {
         ], authApiHeaders($user))->assertOk();
 
         $reference = $initiate->json('data.reference');
+        $order = Order::query()->findOrFail($orderId);
 
         $this->postJson('/api/v1/payments/callback/easypaisa', easypaisaCallbackPayload([
             'orderRefNum' => $reference,
             'status' => 'Failure',
             'responseCode' => '0001',
             'desc' => 'Insufficient balance',
+            'amount' => number_format((float) $order->grand_total, 2, '.', ''),
         ]))->assertOk()->assertJsonPath('data.status', 'failed');
 
         expect(Order::query()->find($orderId)?->payment_status)->toBe(OrderPaymentStatus::Failed);

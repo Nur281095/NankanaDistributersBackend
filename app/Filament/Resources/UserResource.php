@@ -2,9 +2,12 @@
 
 namespace App\Filament\Resources;
 
+use App\Enums\AccountType;
+use App\Enums\ShopVerificationStatus;
 use App\Enums\UserStatus;
 use App\Filament\Resources\UserResource\Pages;
 use App\Filament\Resources\UserResource\RelationManagers;
+use App\Filament\Support\CustomerIdentity;
 use App\Models\User;
 use Filament\Forms;
 use Filament\Forms\Form;
@@ -13,7 +16,9 @@ use Filament\Infolists\Infolist;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Support\Str;
 
@@ -33,6 +38,24 @@ class UserResource extends Resource
 
     protected static ?string $recordTitleAttribute = 'name';
 
+    /**
+     * @return array<string, string>
+     */
+    public static function accountTypeOptions(): array
+    {
+        return collect(AccountType::cases())->mapWithKeys(
+            fn (AccountType $type): array => [$type->value => Str::headline($type->value)]
+        )->all();
+    }
+
+    public static function accountTypeColor(AccountType $type): string
+    {
+        return match ($type) {
+            AccountType::Shop => 'info',
+            AccountType::Customer => 'warning',
+        };
+    }
+
     public static function canCreate(): bool
     {
         return false;
@@ -42,6 +65,9 @@ class UserResource extends Resource
     {
         return $form
             ->schema([
+                Forms\Components\Placeholder::make('customer_identity')
+                    ->hiddenLabel()
+                    ->content(fn (User $record): Htmlable => CustomerIdentity::title($record)),
                 Forms\Components\Section::make('Account status')
                     ->schema([
                         Forms\Components\Select::make('status')
@@ -62,8 +88,12 @@ class UserResource extends Resource
                 Infolists\Components\Section::make('Customer profile')
                     ->columns(2)
                     ->schema([
-                        Infolists\Components\TextEntry::make('name'),
+                        CustomerIdentity::entry('name')->label('Customer')->columnSpanFull(),
                         Infolists\Components\TextEntry::make('phone'),
+                        Infolists\Components\TextEntry::make('account_type')
+                            ->badge()
+                            ->color(fn (AccountType $state): string => self::accountTypeColor($state))
+                            ->formatStateUsing(fn (AccountType $state): string => Str::headline($state->value)),
                         Infolists\Components\TextEntry::make('email')
                             ->placeholder('—'),
                         Infolists\Components\TextEntry::make('status')
@@ -74,6 +104,15 @@ class UserResource extends Resource
                                 UserStatus::Blocked => 'danger',
                             })
                             ->formatStateUsing(fn (UserStatus $state): string => Str::headline($state->value)),
+                        Infolists\Components\TextEntry::make('shop_verification_status')
+                            ->label('Shop verification')
+                            ->badge()
+                            ->color(fn (ShopVerificationStatus $state): string => ShopVerificationResource::statusColor($state))
+                            ->formatStateUsing(fn (ShopVerificationStatus $state): string => Str::headline($state->value)),
+                        Infolists\Components\TextEntry::make('shop_verified_at')
+                            ->label('Shop verified at')
+                            ->dateTime()
+                            ->placeholder('—'),
                         Infolists\Components\TextEntry::make('orders_count')
                             ->label('Orders')
                             ->state(fn (User $record): int => $record->orders()->count()),
@@ -93,11 +132,17 @@ class UserResource extends Resource
         return $table
             ->defaultSort('created_at', 'desc')
             ->columns([
-                Tables\Columns\TextColumn::make('name')
-                    ->searchable()
+                CustomerIdentity::column('name')
+                    ->label('Customer')
+                    ->searchable(['name', 'shop_name', 'area'])
                     ->sortable(),
                 Tables\Columns\TextColumn::make('phone')
                     ->searchable()
+                    ->sortable(),
+                Tables\Columns\TextColumn::make('account_type')
+                    ->badge()
+                    ->color(fn (AccountType $state): string => self::accountTypeColor($state))
+                    ->formatStateUsing(fn (AccountType $state): string => Str::headline($state->value))
                     ->sortable(),
                 Tables\Columns\TextColumn::make('email')
                     ->searchable()
@@ -110,6 +155,12 @@ class UserResource extends Resource
                         UserStatus::Blocked => 'danger',
                     })
                     ->formatStateUsing(fn (UserStatus $state): string => Str::headline($state->value)),
+                Tables\Columns\TextColumn::make('shop_verification_status')
+                    ->label('Shop verification')
+                    ->badge()
+                    ->color(fn (ShopVerificationStatus $state): string => ShopVerificationResource::statusColor($state))
+                    ->formatStateUsing(fn (ShopVerificationStatus $state): string => Str::headline($state->value))
+                    ->sortable(),
                 Tables\Columns\TextColumn::make('orders_count')
                     ->counts('orders')
                     ->label('Orders')
@@ -128,14 +179,27 @@ class UserResource extends Resource
                     ->options(collect(UserStatus::cases())->mapWithKeys(
                         fn (UserStatus $status): array => [$status->value => Str::headline($status->value)]
                     )->all()),
+                Tables\Filters\SelectFilter::make('account_type')
+                    ->options(self::accountTypeOptions()),
+                Tables\Filters\SelectFilter::make('shop_verification_status')
+                    ->label('Shop verification')
+                    ->options(collect(ShopVerificationStatus::cases())
+                        ->reject(fn (ShopVerificationStatus $status): bool => $status === ShopVerificationStatus::Approved)
+                        ->mapWithKeys(fn (ShopVerificationStatus $status): array => [$status->value => Str::headline($status->value)])
+                        ->all()),
                 Tables\Filters\TrashedFilter::make(),
             ])
             ->actions([
                 Tables\Actions\ViewAction::make(),
                 Tables\Actions\EditAction::make()
                     ->label('Update status'),
+                Tables\Actions\DeleteAction::make(),
             ])
-            ->bulkActions([]);
+            ->bulkActions([
+                Tables\Actions\BulkActionGroup::make([
+                    Tables\Actions\DeleteBulkAction::make(),
+                ]),
+            ]);
     }
 
     public static function getRelations(): array
@@ -164,6 +228,11 @@ class UserResource extends Resource
 
     public static function getGloballySearchableAttributes(): array
     {
-        return ['name', 'phone', 'email'];
+        return ['name', 'shop_name', 'area', 'phone', 'email'];
+    }
+
+    public static function getGlobalSearchResultTitle(Model $record): string|Htmlable
+    {
+        return CustomerIdentity::title($record);
     }
 }

@@ -80,6 +80,7 @@ describe('Home API', function (): void {
             ->keyBy('title');
 
         expect($collections['New arrivals']['data']['source'])->toBe(ProductCollectionSource::NewArrivals->value)
+            ->and($collections['New arrivals']['data']['products'])->not->toBeEmpty()
             ->and($collections['On sale']['data']['products'])->not->toBeEmpty()
             ->and($collections['Featured']['data']['products'])->not->toBeEmpty()
             ->and($collections['Staff picks']['data']['source'])->toBe(ProductCollectionSource::Manual->value)
@@ -88,6 +89,43 @@ describe('Home API', function (): void {
         $saleProduct = $collections['On sale']['data']['products'][0];
         expect($saleProduct)->toHaveKeys(['id', 'name', 'slug', 'regular_price', 'sale_price', 'in_stock', 'brand'])
             ->and($saleProduct)->not->toHaveKey('purchase_price');
+    });
+
+    it('includes a product in every collection whose independent flag is enabled', function (): void {
+        $product = Product::query()->where('sku_code', 'NIDO-400G')->firstOrFail();
+        $product->update([
+            'regular_price' => 1000,
+            'sale_price' => 900,
+            'is_on_sale' => true,
+            'is_new_arrival' => true,
+            'is_featured' => true,
+            'is_suggested' => true,
+        ]);
+
+        HomeSection::query()
+            ->where('type', HomeSectionType::ProductCollection)
+            ->update(['product_limit' => 50]);
+
+        $response = $this->getJson('/api/v1/home')->assertOk();
+        $collections = collect($response->json('data.sections'))
+            ->where('type', HomeSectionType::ProductCollection->value)
+            ->keyBy(fn (array $section): string => $section['data']['source']);
+
+        foreach ([
+            ProductCollectionSource::NewArrivals,
+            ProductCollectionSource::OnSale,
+            ProductCollectionSource::Featured,
+        ] as $source) {
+            expect(collect($collections[$source->value]['data']['products'])->pluck('id'))
+                ->toContain($product->id);
+        }
+
+        $this->getJson('/api/v1/products/suggested?per_page=50')
+            ->assertOk()
+            ->assertJsonFragment([
+                'id' => $product->id,
+                'is_suggested' => true,
+            ]);
     });
 
     it('ranks top selling products by non-cancelled order quantity', function (): void {
@@ -152,7 +190,8 @@ describe('Home API', function (): void {
         $topSelling = collect($response->json('data.sections'))
             ->firstWhere('title', 'Top selling');
 
-        expect($topSelling['data']['products'][0]['sku_code'])->toBe('PEPSI-1.5L');
+        expect(collect($topSelling['data']['products'])->pluck('sku_code')->all())
+            ->toBe(['PEPSI-1.5L']);
     });
 
     it('omits slider sections that have no active slides with images', function (): void {

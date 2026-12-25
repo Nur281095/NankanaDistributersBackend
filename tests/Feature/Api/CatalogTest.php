@@ -6,8 +6,9 @@ use App\Models\Company;
 use App\Models\Product;
 use App\Models\ProductImage;
 use Database\Seeders\DemoCatalogSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 
-uses(Illuminate\Foundation\Testing\RefreshDatabase::class);
+uses(RefreshDatabase::class);
 
 beforeEach(function (): void {
     $this->seed(DemoCatalogSeeder::class);
@@ -121,6 +122,76 @@ describe('Catalog API', function (): void {
             ->assertJsonPath('data.0.in_stock', true);
 
         assertDoesNotExposePurchasePrice($response->json());
+    });
+
+    it('lists brand products by configured sort order with stable tie breakers', function (): void {
+        $brand = Brand::query()->where('slug', 'nido')->firstOrFail();
+        $existing = Product::query()->where('sku_code', 'NIDO-400G')->firstOrFail();
+        $existing->update(['sort_order' => 30]);
+
+        foreach ([
+            ['name' => 'Zulu Product', 'slug' => 'zulu-product', 'sku' => 'SORT-ZULU', 'sort_order' => 2],
+            ['name' => 'Alpha Product', 'slug' => 'alpha-product', 'sku' => 'SORT-ALPHA', 'sort_order' => 2],
+            ['name' => 'First Product', 'slug' => 'first-product', 'sku' => 'SORT-FIRST', 'sort_order' => 1],
+        ] as $product) {
+            Product::query()->create([
+                'company_id' => $brand->company_id,
+                'brand_id' => $brand->id,
+                'name' => $product['name'],
+                'slug' => $product['slug'],
+                'sku_code' => $product['sku'],
+                'regular_price' => 100,
+                'stock_quantity' => 10,
+                'status' => CatalogStatus::Active,
+                'sort_order' => $product['sort_order'],
+            ]);
+        }
+
+        $response = $this->getJson("/api/v1/brands/{$brand->id}/products")
+            ->assertOk();
+
+        expect(collect($response->json('data'))->pluck('sku_code')->all())
+            ->toBe(['SORT-FIRST', 'SORT-ALPHA', 'SORT-ZULU', 'NIDO-400G'])
+            ->and(collect($response->json('data'))->pluck('sort_order')->all())
+            ->toBe([1, 2, 2, 30]);
+    });
+
+    it('lists every active brand product regardless of merchandising flags', function (): void {
+        $brand = Brand::query()->where('slug', 'nido')->firstOrFail();
+        Product::query()->where('brand_id', $brand->id)->delete();
+
+        $base = [
+            'company_id' => $brand->company_id,
+            'brand_id' => $brand->id,
+            'regular_price' => 100,
+            'stock_quantity' => 10,
+            'status' => CatalogStatus::Active,
+        ];
+
+        Product::query()->create($base + [
+            'name' => 'Unflagged Product',
+            'slug' => 'unflagged-product',
+            'sku_code' => 'FLAGS-NONE',
+            'sort_order' => 1,
+        ]);
+
+        Product::query()->create($base + [
+            'name' => 'All Flags Product',
+            'slug' => 'all-flags-product',
+            'sku_code' => 'FLAGS-ALL',
+            'sale_price' => 90,
+            'is_on_sale' => true,
+            'is_new_arrival' => true,
+            'is_featured' => true,
+            'is_suggested' => true,
+            'sort_order' => 2,
+        ]);
+
+        $response = $this->getJson("/api/v1/brands/{$brand->id}/products")
+            ->assertOk();
+
+        expect(collect($response->json('data'))->pluck('sku_code')->all())
+            ->toBe(['FLAGS-NONE', 'FLAGS-ALL']);
     });
 
     it('shows product detail with description and ordered images', function (): void {

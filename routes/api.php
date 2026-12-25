@@ -10,3 +10,6 @@ require __DIR__.'/api/orders.php';
 require __DIR__.'/api/devices.php';
 require __DIR__.'/api/notifications.php';
 require __DIR__.'/api/auth.php';
+
+require __DIR__.'/api/delivery_coverage.php';
+require __DIR__.'/api/shop_verification.php';

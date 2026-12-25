@@ -11,9 +11,15 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'product_id',
     'product_name',
     'sku_code',
+    'unit',
     'quantity',
     'unit_price',
+    'original_unit_price',
+    'unit_savings',
+    'offer_id_snapshot',
+    'offer_title_snapshot',
     'total_price',
+    'is_out_of_stock',
 ])]
 class OrderItem extends Model
 {
@@ -30,7 +36,8 @@ class OrderItem extends Model
      */
     public function product(): BelongsTo
     {
-        return $this->belongsTo(Product::class);
+        // Keep image available for historical orders if a product is soft-deleted.
+        return $this->belongsTo(Product::class)->withTrashed();
     }
 
     /**
@@ -41,7 +48,10 @@ class OrderItem extends Model
         return [
             'quantity' => 'integer',
             'unit_price' => 'decimal:2',
+            'original_unit_price' => 'decimal:2',
+            'unit_savings' => 'decimal:2',
             'total_price' => 'decimal:2',
+            'is_out_of_stock' => 'boolean',
         ];
     }
 }

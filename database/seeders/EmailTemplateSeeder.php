@@ -44,8 +44,8 @@ class EmailTemplateSeeder extends Seeder
             [
                 'name' => 'Password Reset',
                 'slug' => 'password_reset',
-                'subject' => 'Reset your password',
-                'body' => 'Hello {customer_name}, reset your password using this link: {reset_link}. This link expires in 60 minutes.',
+                'subject' => 'Your password reset OTP',
+                'body' => 'Hello {customer_name}, your one-time code (OTP) to reset your password is {otp}. It expires in 60 minutes.',
             ],
             [
                 'name' => 'Admin New Order Alert',

@@ -7,18 +7,24 @@ use App\Enums\OrderStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Exceptions\BusinessException;
+use App\Jobs\SendAppNotificationJob;
 use App\Models\Admin;
+use App\Models\AppNotification;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Models\Product;
 use App\Models\User;
+use App\Services\NotificationService;
 use App\Services\OrderService;
 use Database\Seeders\AdminSeeder;
 use Database\Seeders\DemoCatalogSeeder;
 use Database\Seeders\SettingsSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Queue;
 
-uses(Illuminate\Foundation\Testing\RefreshDatabase::class);
+uses(RefreshDatabase::class);
 
 beforeEach(function (): void {
     $this->seed([
@@ -35,6 +41,55 @@ beforeEach(function (): void {
 });
 
 describe('OrderService admin lifecycle', function (): void {
+    it('queues one private inbox entry per status transition even when retried', function (): void {
+        Queue::fake([SendAppNotificationJob::class]);
+        $customerInbox = fn () => AppNotification::query()->where('user_id', $this->user->id);
+        expect($customerInbox()->count())->toBe(0);
+
+        $service = app(OrderService::class);
+        $updated = $service->advanceOrderStatus($this->order, OrderStatus::Packed, $this->admin, 'Internal packing note');
+        $transition = $updated->statusLogs->last();
+        $notification = $customerInbox()->sole();
+
+        expect($notification->order_status_log_id)->toBe($transition->id)
+            ->and($notification->message)->toBe('Your order has been packed.')
+            ->and($notification->reference_type)->toBe('order')
+            ->and($notification->reference_id)->toBe($this->order->id)
+            ->and($notification->data)->toMatchArray([
+                'event' => 'order_status_changed',
+                'order_id' => $this->order->id,
+                'new_status' => 'packed',
+            ]);
+
+        app(NotificationService::class)->queueOrderStatusChange($this->user->id, $transition);
+        expect(fn () => $service->advanceOrderStatus($this->order, OrderStatus::Packed, $this->admin))
+            ->toThrow(BusinessException::class);
+        expect($customerInbox()->count())->toBe(1);
+        Queue::assertPushed(SendAppNotificationJob::class, 1);
+        Queue::assertPushed(SendAppNotificationJob::class, fn ($job) => $job->notificationId === $notification->id && $job->afterCommit);
+
+        $this->getJson('/api/v1/notifications', authApiHeaders($this->user))
+            ->assertOk()->assertJsonPath('data.0.reference_id', $this->order->id);
+        auth()->forgetGuards();
+        $this->getJson('/api/v1/notifications', authApiHeaders(User::factory()->create()))
+            ->assertOk()->assertJsonCount(0, 'data');
+
+        $onTheWay = $service->advanceOrderStatus($updated, OrderStatus::OnWay, $this->admin);
+        $service->advanceOrderStatus($onTheWay, OrderStatus::Delivered, $this->admin);
+        expect($customerInbox()->count())->toBe(3);
+        Queue::assertPushed(SendAppNotificationJob::class, 3);
+    });
+
+    it('rolls back the order inbox entry when the surrounding transaction fails', function (): void {
+        expect(fn () => DB::transaction(function (): void {
+            app(OrderService::class)->advanceOrderStatus($this->order, OrderStatus::Packed, $this->admin);
+            throw new RuntimeException('Rollback sample order');
+        }))->toThrow(RuntimeException::class, 'Rollback sample order');
+
+        expect($this->order->fresh()->order_status)->toBe(OrderStatus::Received)
+            ->and(AppNotification::query()->where('user_id', $this->user->id)->exists())->toBeFalse();
+    });
+
     it('advances an order through packed, on way, and delivered', function (): void {
         $service = app(OrderService::class);
 
@@ -79,6 +134,8 @@ describe('OrderService admin lifecycle', function (): void {
         expect($cancelled->payment_status)->toBe(OrderPaymentStatus::Refunded);
         expect($cancelled->cancelled_at)->not->toBeNull();
         expect($this->product->fresh()->stock_quantity)->toBe($stockAfterOrder + 2);
+        expect(AppNotification::query()->where('order_status_log_id', $cancelled->statusLogs->last()->id)->sole()->message)
+            ->toBe('Your order has been cancelled.');
 
         $this->assertDatabaseHas('inventory_logs', [
             'product_id' => $this->product->id,

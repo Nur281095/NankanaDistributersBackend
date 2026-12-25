@@ -3,6 +3,7 @@
 use App\Exceptions\BusinessException;
 use App\Http\Middleware\EnsureUserIsActive;
 use App\Http\Responses\ApiResponse;
+use App\Services\OfferService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Console\Scheduling\Schedule;
@@ -27,10 +28,15 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withSchedule(function (Schedule $schedule): void {
         $schedule->command('inventory:sweep-low-stock')->dailyAt('09:00');
-        $schedule->command('offers:expire')->dailyAt('00:15');
+        $schedule->command('offers:expire')->dailyAt('00:15')->timezone(OfferService::TIMEZONE);
+        $schedule->command('offers:announce')->everyMinute()->withoutOverlapping(5);
         $schedule->command('queue:prune-failed', ['--hours' => 168])->weekly();
     })
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->redirectGuestsTo(fn (Request $request): ?string => $request->is('api/*')
+            ? null
+            : route('filament.admin.auth.login'));
+
         $middleware->alias([
             'user.active' => EnsureUserIsActive::class,
         ]);
@@ -109,6 +115,7 @@ return Application::configure(basePath: dirname(__DIR__))
                 $exception->getMessage(),
                 $exception->statusCode(),
                 $exception->errors(),
+                $exception->errorCode(),
             );
         });
 

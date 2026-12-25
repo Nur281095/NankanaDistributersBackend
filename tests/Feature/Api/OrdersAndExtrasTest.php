@@ -70,6 +70,7 @@ describe('Orders API', function (): void {
         $response->assertOk()
             ->assertJsonPath('data.id', $orderId)
             ->assertJsonPath('data.items.0.sku_code', 'NIDO-400G')
+            ->assertJsonPath('data.items.0.image', $product->image)
             ->assertJsonPath('data.can_cancel', true)
             ->assertJsonStructure(['data' => ['status_logs', 'cancellation_deadline']]);
     });
@@ -161,15 +162,33 @@ describe('Settings API', function (): void {
 
         $response->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.business_name', 'Nankana Distributors')
+            ->assertJsonPath('data.business_name', 'Al Basit Traders')
             ->assertJsonPath('data.currency', 'PKR')
+            ->assertJsonPath('data.delivery_charges', 0)
+            ->assertJsonPath('data.tax_percent', 0.5)
             ->assertJsonPath('data.cod_enabled', true)
+            ->assertJsonPath('data.customer_areas', [
+                ['value' => 'guru-bazar', 'label' => 'Guru Bazar'],
+                ['value' => 'railway-road', 'label' => 'Railway Road'],
+                ['value' => 'shahkot-road', 'label' => 'Shahkot Road'],
+                ['value' => 'manawala-road', 'label' => 'Manawala Road'],
+                ['value' => 'mangtawala-road', 'label' => 'Mangtawala Road'],
+                ['value' => 'buchaki', 'label' => 'Buchaki'],
+                ['value' => 'housing-colony', 'label' => 'Housing Colony'],
+                ['value' => 'shadbagh-colony', 'label' => 'Shadbagh Colony'],
+                ['value' => 'ghosia-colony', 'label' => 'Ghosia Colony'],
+                ['value' => 'purana-nankana', 'label' => 'Purana Nankana'],
+                ['value' => 'main-bazar', 'label' => 'Main Bazar'],
+                ['value' => 'warbuton', 'label' => 'Warbuton'],
+                ['value' => 'mandi-buchyana', 'label' => 'Mandi Buchyana'],
+            ])
             ->assertJsonStructure([
                 'data' => [
                     'business_name',
                     'currency',
                     'free_delivery_min_amount',
                     'delivery_charges',
+                    'tax_percent',
                     'min_order_amount',
                     'order_cancel_limit_minutes',
                     'cod_enabled',

@@ -50,9 +50,98 @@ describe('Cart API', function (): void {
         $response->assertOk()
             ->assertJsonPath('success', true)
             ->assertJsonPath('data.subtotal', '0.00')
+            ->assertJsonPath('data.delivery_charges', '0.00')
+            ->assertJsonPath('data.tax_percent', '0.50')
+            ->assertJsonPath('data.tax_amount', '0.00')
+            ->assertJsonPath('data.grand_total', '0.00')
+            ->assertJsonPath('data.free_delivery_applied', false)
+            ->assertJsonPath('data.free_delivery_min_amount', 1000)
             ->assertJsonPath('data.items', []);
 
         $this->assertDatabaseHas('carts', ['user_id' => $user->id]);
+    });
+
+    it('includes charged delivery totals when cart subtotal is below the free threshold', function (): void {
+        Setting::query()->where('key', 'delivery_charges')->update(['value' => '150']);
+        app(SettingsService::class)->clearCache();
+
+        $user = cartUser();
+        $product = nidoProduct();
+
+        $response = $this->postJson('/api/v1/cart/items', [
+            'product_id' => $product->id,
+            'quantity' => 1,
+        ], authApiHeaders($user));
+
+        $response->assertCreated()
+            ->assertJsonPath('data.subtotal', '799.00')
+            ->assertJsonPath('data.delivery_charges', '150.00')
+            ->assertJsonPath('data.tax_percent', '0.50')
+            ->assertJsonPath('data.tax_amount', '4.75')
+            ->assertJsonPath('data.grand_total', '953.75')
+            ->assertJsonPath('data.free_delivery_applied', false)
+            ->assertJsonPath('data.free_delivery_min_amount', 1000);
+    });
+
+    it('adds 0.5 percent tax and no delivery fee by default', function (): void {
+        $user = cartUser();
+        $product = nidoProduct();
+
+        $response = $this->postJson('/api/v1/cart/items', [
+            'product_id' => $product->id,
+            'quantity' => 1,
+        ], authApiHeaders($user));
+
+        $response->assertCreated()
+            ->assertJsonPath('data.subtotal', '799.00')
+            ->assertJsonPath('data.delivery_charges', '0.00')
+            ->assertJsonPath('data.tax_percent', '0.50')
+            ->assertJsonPath('data.tax_amount', '4.00')
+            ->assertJsonPath('data.grand_total', '803.00')
+            ->assertJsonPath('data.free_delivery_applied', false);
+    });
+
+    it('includes free delivery totals when cart subtotal meets the threshold', function (): void {
+        $user = cartUser();
+        $product = nidoProduct();
+
+        $response = $this->postJson('/api/v1/cart/items', [
+            'product_id' => $product->id,
+            'quantity' => 2,
+        ], authApiHeaders($user));
+
+        $response->assertCreated()
+            ->assertJsonPath('data.subtotal', '1598.00')
+            ->assertJsonPath('data.delivery_charges', '0.00')
+            ->assertJsonPath('data.tax_amount', '7.99')
+            ->assertJsonPath('data.grand_total', '1605.99')
+            ->assertJsonPath('data.free_delivery_applied', true)
+            ->assertJsonPath('data.free_delivery_min_amount', 1000);
+    });
+
+    it('matches checkout summary totals for the same basket', function (): void {
+        $user = cartUser();
+        $product = nidoProduct();
+
+        $cartResponse = $this->postJson('/api/v1/cart/items', [
+            'product_id' => $product->id,
+            'quantity' => 1,
+        ], authApiHeaders($user));
+
+        $summaryResponse = $this->postJson('/api/v1/checkout/summary', [
+            'payment_method' => PaymentMethod::Cod->value,
+            'name' => 'Ali Khan',
+            'phone' => '03009998877',
+            'address' => 'House 12, Model Town',
+            'city' => 'Lahore',
+        ], authApiHeaders($user));
+
+        $summaryResponse->assertOk();
+        expect($summaryResponse->json('data.subtotal'))->toBe($cartResponse->json('data.subtotal'));
+        expect($summaryResponse->json('data.delivery_charges'))->toBe($cartResponse->json('data.delivery_charges'));
+        expect($summaryResponse->json('data.tax_amount'))->toBe($cartResponse->json('data.tax_amount'));
+        expect($summaryResponse->json('data.grand_total'))->toBe($cartResponse->json('data.grand_total'));
+        expect($summaryResponse->json('data.free_delivery_applied'))->toBe($cartResponse->json('data.free_delivery_applied'));
     });
 
     it('adds a product to the cart with server-side pricing', function (): void {
@@ -258,8 +347,10 @@ describe('Checkout API', function (): void {
         $response->assertOk()
             ->assertJsonPath('success', true)
             ->assertJsonPath('data.subtotal', '799.00')
-            ->assertJsonPath('data.delivery_charges', '150.00')
-            ->assertJsonPath('data.grand_total', '949.00')
+            ->assertJsonPath('data.delivery_charges', '0.00')
+            ->assertJsonPath('data.tax_percent', '0.50')
+            ->assertJsonPath('data.tax_amount', '4.00')
+            ->assertJsonPath('data.grand_total', '803.00')
             ->assertJsonPath('data.free_delivery_applied', false)
             ->assertJsonPath('data.payment_method', PaymentMethod::Cod->value);
     });
@@ -283,7 +374,8 @@ describe('Checkout API', function (): void {
         $response->assertOk()
             ->assertJsonPath('data.subtotal', '1598.00')
             ->assertJsonPath('data.delivery_charges', '0.00')
-            ->assertJsonPath('data.grand_total', '1598.00')
+            ->assertJsonPath('data.tax_amount', '7.99')
+            ->assertJsonPath('data.grand_total', '1605.99')
             ->assertJsonPath('data.free_delivery_applied', true);
     });
 
@@ -310,21 +402,24 @@ describe('Checkout API', function (): void {
             ->assertJsonPath('success', true)
             ->assertJsonPath('data.order_status', OrderStatus::Received->value)
             ->assertJsonPath('data.payment_status', OrderPaymentStatus::CodPending->value)
-            ->assertJsonPath('data.grand_total', '1598.00')
+            ->assertJsonPath('data.tax_amount', '7.99')
+            ->assertJsonPath('data.grand_total', '1605.99')
             ->assertJsonPath('data.items.0.sku_code', 'NIDO-400G')
             ->assertJsonStructure(['data' => ['order_number', 'can_cancel', 'status_logs']]);
 
         $this->assertDatabaseHas('orders', [
             'user_id' => $user->id,
             'customer_phone' => '03009998877',
-            'grand_total' => 1598.00,
+            'tax_percent' => 0.50,
+            'tax_amount' => 7.99,
+            'grand_total' => 1605.99,
             'payment_method' => PaymentMethod::Cod->value,
         ]);
 
         $this->assertDatabaseHas('payments', [
             'payment_method' => PaymentMethod::Cod->value,
             'payment_status' => PaymentStatus::Pending->value,
-            'amount' => 1598.00,
+            'amount' => 1605.99,
         ]);
 
         $this->assertDatabaseHas('inventory_logs', [
@@ -357,7 +452,8 @@ describe('Checkout API', function (): void {
         $response->assertCreated()
             ->assertJsonPath('data.is_guest', true)
             ->assertJsonPath('data.customer_name', 'Guest Buyer')
-            ->assertJsonPath('data.grand_total', '949.00');
+            ->assertJsonPath('data.tax_amount', '4.00')
+            ->assertJsonPath('data.grand_total', '803.00');
 
         $this->assertDatabaseHas('guest_customers', [
             'phone' => '03001112233',
@@ -367,7 +463,8 @@ describe('Checkout API', function (): void {
         $this->assertDatabaseHas('orders', [
             'is_guest' => true,
             'user_id' => null,
-            'grand_total' => 949.00,
+            'tax_amount' => 4.00,
+            'grand_total' => 803.00,
         ]);
 
         expect($product->fresh()->stock_quantity)->toBe($startingStock - 1);

@@ -10,10 +10,14 @@ use App\Http\Requests\Api\Auth\ResetPasswordRequest;
 use App\Http\Requests\Api\Auth\UpdateProfileRequest;
 use App\Http\Resources\AuthTokenResource;
 use App\Http\Resources\UserResource;
+use App\Http\Responses\ProfilePhotoResponse;
+use App\Models\User;
+use App\Services\Auth\AccountDeletionService;
 use App\Services\Auth\AuthService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class AuthController extends Controller
 {
@@ -71,7 +75,7 @@ class AuthController extends Controller
 
         return $this->success(
             null,
-            'If an account exists for this phone number, a reset link has been sent.',
+            'If an account exists, a one-time code (OTP) has been sent to its registered email address.',
         );
     }
 
@@ -95,6 +99,11 @@ class AuthController extends Controller
         );
     }
 
+    public function profilePhoto(Request $request, string $photo): StreamedResponse
+    {
+        return ProfilePhotoResponse::make($request->user(), $photo);
+    }
+
     public function updateProfile(UpdateProfileRequest $request): JsonResponse
     {
         $user = $this->authService->updateProfile(
@@ -106,5 +115,18 @@ class AuthController extends Controller
             UserResource::make($user)->resolve(),
             'Profile updated successfully.',
         );
+    }
+
+    public function destroyAccount(Request $request, AccountDeletionService $accountDeletionService): JsonResponse
+    {
+        $user = $request->user();
+
+        if (! $user instanceof User) {
+            abort(Response::HTTP_UNAUTHORIZED);
+        }
+
+        $accountDeletionService->delete($user);
+
+        return $this->success(null, 'Your account and associated profile data have been deleted.');
     }
 }

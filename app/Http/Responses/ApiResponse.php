@@ -33,6 +33,7 @@ class ApiResponse
         string $message,
         int $status = 400,
         ?array $errors = null,
+        ?string $code = null,
     ): JsonResponse {
         $payload = [
             'success' => false,
@@ -41,6 +42,10 @@ class ApiResponse
 
         if ($errors !== null) {
             $payload['errors'] = $errors;
+        }
+
+        if ($code !== null) {
+            $payload['code'] = $code;
         }
 
         return response()->json($payload, $status);

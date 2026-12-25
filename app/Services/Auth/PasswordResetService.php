@@ -6,9 +6,9 @@ use App\Exceptions\BusinessException;
 use App\Models\User;
 use App\Services\EmailService;
 use App\Support\EmailPlaceholderBuilder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
 
 class PasswordResetService
@@ -30,7 +30,7 @@ class PasswordResetService
             return;
         }
 
-        $plainToken = Str::random(64);
+        $plainToken = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
         $identifier = $this->resetIdentifier($user);
 
         DB::table('password_reset_tokens')->updateOrInsert(
@@ -54,9 +54,9 @@ class PasswordResetService
         }
 
         if (app()->environment('local')) {
-            logger()->info('Password reset token generated (no email on file).', [
+            logger()->info('Password reset OTP generated (no email on file).', [
                 'phone' => $phone,
-                'token' => $plainToken,
+                'otp' => $plainToken,
             ]);
         }
     }
@@ -67,7 +67,7 @@ class PasswordResetService
 
         if ($user === null) {
             throw new BusinessException(
-                'Invalid or expired reset token.',
+                'Invalid or expired OTP.',
                 Response::HTTP_UNPROCESSABLE_ENTITY,
             );
         }
@@ -77,25 +77,25 @@ class PasswordResetService
 
         if ($record === null || ! Hash::check($token, $record->token)) {
             throw new BusinessException(
-                'Invalid or expired reset token.',
+                'Invalid or expired OTP.',
                 Response::HTTP_UNPROCESSABLE_ENTITY,
             );
         }
 
         if ($record->created_at === null) {
             throw new BusinessException(
-                'Invalid or expired reset token.',
+                'Invalid or expired OTP.',
                 Response::HTTP_UNPROCESSABLE_ENTITY,
             );
         }
 
-        $createdAt = \Illuminate\Support\Carbon::parse($record->created_at);
+        $createdAt = Carbon::parse($record->created_at);
 
         if ($createdAt->addMinutes(self::TOKEN_EXPIRY_MINUTES)->isPast()) {
             DB::table('password_reset_tokens')->where('email', $identifier)->delete();
 
             throw new BusinessException(
-                'Reset token has expired. Please request a new one.',
+                'This OTP has expired. Please request a new one.',
                 Response::HTTP_UNPROCESSABLE_ENTITY,
             );
         }

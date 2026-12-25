@@ -2,21 +2,28 @@
 
 namespace App\Filament\Resources;
 
+use App\Enums\AccountType;
 use App\Enums\OrderPaymentStatus;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentMethod;
+use App\Exceptions\BusinessException;
 use App\Filament\Resources\OrderResource\Pages;
 use App\Filament\Resources\OrderResource\RelationManagers;
+use App\Filament\Support\CustomerIdentity;
 use App\Filament\Support\OrderPresentation;
+use App\Models\Admin;
 use App\Models\Order;
 use App\Services\DashboardService;
+use App\Services\OrderService;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Infolists;
 use Filament\Infolists\Infolist;
+use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Str;
 
 class OrderResource extends Resource
@@ -66,7 +73,7 @@ class OrderResource extends Resource
                         Infolists\Components\TextEntry::make('order_status')
                             ->badge()
                             ->color(fn (OrderStatus $state): string => OrderPresentation::orderStatusColor($state))
-                            ->formatStateUsing(fn (OrderStatus $state): string => Str::headline($state->value)),
+                            ->formatStateUsing(fn (OrderStatus $state): string => $state->label()),
                         Infolists\Components\TextEntry::make('payment_status')
                             ->badge()
                             ->color(fn (OrderPaymentStatus $state): string => OrderPresentation::orderPaymentStatusColor($state))
@@ -75,6 +82,11 @@ class OrderResource extends Resource
                             ->badge()
                             ->color(fn (PaymentMethod $state): string => OrderPresentation::paymentMethodColor($state))
                             ->formatStateUsing(fn (PaymentMethod $state): string => Str::headline($state->value)),
+                        Infolists\Components\TextEntry::make('account_type')
+                            ->badge()
+                            ->color(fn (AccountType $state): string => UserResource::accountTypeColor($state))
+                            ->formatStateUsing(fn (AccountType $state): string => Str::headline($state->value))
+                            ->placeholder('—'),
                         Infolists\Components\IconEntry::make('is_guest')
                             ->label('Guest order')
                             ->boolean(),
@@ -93,16 +105,16 @@ class OrderResource extends Resource
                 Infolists\Components\Section::make('Customer')
                     ->columns(2)
                     ->schema([
-                        Infolists\Components\TextEntry::make('customer_name'),
+                        CustomerIdentity::entry('customer_identity')->label('Customer')->columnSpanFull(),
+                        Infolists\Components\TextEntry::make('customer_name')
+                            ->label('Name at checkout')
+                            ->visible(fn (Order $record): bool => $record->user !== null && $record->user->name !== $record->customer_name),
                         Infolists\Components\TextEntry::make('customer_phone'),
                         Infolists\Components\TextEntry::make('customer_email')
                             ->placeholder('—'),
-                        Infolists\Components\TextEntry::make('user.name')
-                            ->label('Registered user')
-                            ->placeholder('Guest checkout'),
-                        Infolists\Components\TextEntry::make('guestCustomer.name')
+                        CustomerIdentity::entry('guestCustomer.name', fn (Order $record) => $record->guestCustomer)
                             ->label('Guest profile')
-                            ->placeholder('—'),
+                            ->visible(fn (Order $record): bool => $record->guestCustomer !== null && $record->guestCustomer->name !== $record->customer_name),
                     ]),
                 Infolists\Components\Section::make('Delivery')
                     ->columns(2)
@@ -115,7 +127,7 @@ class OrderResource extends Resource
                             ->placeholder('—'),
                     ]),
                 Infolists\Components\Section::make('Totals')
-                    ->columns(4)
+                    ->columns(3)
                     ->schema([
                         Infolists\Components\TextEntry::make('subtotal')
                             ->money('PKR'),
@@ -123,9 +135,19 @@ class OrderResource extends Resource
                             ->money('PKR'),
                         Infolists\Components\TextEntry::make('discount_amount')
                             ->money('PKR'),
+                        Infolists\Components\TextEntry::make('tax_percent')
+                            ->label('Tax percent')
+                            ->suffix('%'),
+                        Infolists\Components\TextEntry::make('tax_amount')
+                            ->label('Tax')
+                            ->money('PKR'),
                         Infolists\Components\TextEntry::make('grand_total')
                             ->money('PKR')
                             ->weight('bold'),
+                        Infolists\Components\TextEntry::make('refund_due')
+                            ->label('Refund due')
+                            ->money('PKR')
+                            ->visible(fn (Order $record): bool => (float) $record->refund_due > 0),
                     ]),
                 Infolists\Components\Section::make('Notes')
                     ->columns(1)
@@ -143,20 +165,77 @@ class OrderResource extends Resource
     {
         return $table
             ->defaultSort('created_at', 'desc')
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('user'))
             ->columns([
                 Tables\Columns\TextColumn::make('order_number')
                     ->searchable()
                     ->sortable(),
-                Tables\Columns\TextColumn::make('customer_name')
-                    ->searchable()
+                CustomerIdentity::column('customer_name')
+                    ->label('Customer')
+                    ->searchable(query: CustomerIdentity::searchOrder(...))
                     ->sortable(),
                 Tables\Columns\TextColumn::make('customer_phone')
                     ->searchable()
                     ->toggleable(isToggledHiddenByDefault: true),
-                Tables\Columns\TextColumn::make('order_status')
+                Tables\Columns\TextColumn::make('account_type')
                     ->badge()
-                    ->color(fn (OrderStatus $state): string => OrderPresentation::orderStatusColor($state))
-                    ->formatStateUsing(fn (OrderStatus $state): string => Str::headline($state->value)),
+                    ->color(fn (AccountType $state): string => UserResource::accountTypeColor($state))
+                    ->formatStateUsing(fn (AccountType $state): string => Str::headline($state->value))
+                    ->placeholder('—'),
+                Tables\Columns\SelectColumn::make('order_status')
+                    ->label('Order status')
+                    ->options(fn (Order $record, OrderService $orderService): array => collect([$record->order_status])
+                        ->filter()
+                        ->merge($orderService->allowedNextStatuses($record))
+                        ->unique()
+                        ->mapWithKeys(fn (OrderStatus $status): array => [
+                            $status->value => $status->label(),
+                        ])
+                        ->all())
+                    ->selectablePlaceholder(false)
+                    ->disabled(fn (Order $record, OrderService $orderService): bool => $orderService->allowedNextStatuses($record) === [])
+                    ->updateStateUsing(function (Order $record, string $state, OrderService $orderService): string {
+                        $current = $record->order_status?->value ?? '';
+
+                        if ($state === $current) {
+                            return $current;
+                        }
+
+                        $admin = auth('admin')->user();
+
+                        if (! $admin instanceof Admin) {
+                            Notification::make()
+                                ->title('Authentication required')
+                                ->danger()
+                                ->send();
+
+                            return $current;
+                        }
+
+                        try {
+                            $updated = $orderService->advanceOrderStatus(
+                                order: $record,
+                                newStatus: OrderStatus::from($state),
+                                admin: $admin,
+                            );
+                        } catch (BusinessException $exception) {
+                            Notification::make()
+                                ->title('Status update failed')
+                                ->body($exception->getMessage())
+                                ->danger()
+                                ->send();
+
+                            return $current;
+                        }
+
+                        Notification::make()
+                            ->title('Order status updated')
+                            ->body('Status is now '.$updated->order_status->label().'.')
+                            ->success()
+                            ->send();
+
+                        return $updated->order_status->value;
+                    }),
                 Tables\Columns\TextColumn::make('payment_status')
                     ->badge()
                     ->color(fn (OrderPaymentStatus $state): string => OrderPresentation::orderPaymentStatusColor($state))
@@ -180,44 +259,49 @@ class OrderResource extends Resource
             ])
             ->filters([
                 Tables\Filters\SelectFilter::make('order_status')
+                    ->label('Order status')
+                    ->placeholder('All order statuses')
                     ->options(collect(OrderStatus::cases())->mapWithKeys(
-                        fn (OrderStatus $status): array => [$status->value => Str::headline($status->value)]
+                        fn (OrderStatus $status): array => [$status->value => match ($status) {
+                            OrderStatus::Packed => 'In Packing',
+                            OrderStatus::OnWay => 'On the Way',
+                            default => $status->label(),
+                        }]
                     )->all()),
                 Tables\Filters\SelectFilter::make('payment_status')
                     ->options(collect(OrderPaymentStatus::cases())->mapWithKeys(
                         fn (OrderPaymentStatus $status): array => [$status->value => Str::headline($status->value)]
                     )->all()),
+                Tables\Filters\SelectFilter::make('account_type')
+                    ->options(UserResource::accountTypeOptions()),
                 Tables\Filters\SelectFilter::make('payment_method')
                     ->options(collect(PaymentMethod::cases())->mapWithKeys(
                         fn (PaymentMethod $method): array => [$method->value => Str::headline($method->value)]
                     )->all()),
                 Tables\Filters\TernaryFilter::make('is_guest')
                     ->label('Guest checkout'),
-                Tables\Filters\Filter::make('created_at')
-                    ->form([
-                        Forms\Components\DatePicker::make('from')
-                            ->label('From'),
-                        Forms\Components\DatePicker::make('until')
-                            ->label('Until'),
-                    ])
-                    ->query(function ($query, array $data) {
-                        return $query
-                            ->when(
-                                $data['from'] ?? null,
-                                fn ($builder, $date) => $builder->whereDate('created_at', '>=', $date),
-                            )
-                            ->when(
-                                $data['until'] ?? null,
-                                fn ($builder, $date) => $builder->whereDate('created_at', '<=', $date),
-                            );
-                    }),
             ])
             ->actions([
+                Tables\Actions\Action::make('printOrder')
+                    ->label('Print')
+                    ->icon('heroicon-o-printer')
+                    ->url(fn (Order $record): string => route('filament.admin.orders.slip.print', $record))
+                    ->openUrlInNewTab(),
+                Tables\Actions\Action::make('downloadOrder')
+                    ->label('Download')
+                    ->icon('heroicon-o-arrow-down-tray')
+                    ->url(fn (Order $record): string => route('filament.admin.orders.slip.download', $record))
+                    ->openUrlInNewTab(),
                 Tables\Actions\ViewAction::make(),
                 Tables\Actions\EditAction::make()
                     ->label('Admin note'),
+                Tables\Actions\DeleteAction::make(),
             ])
-            ->bulkActions([]);
+            ->bulkActions([
+                Tables\Actions\BulkActionGroup::make([
+                    Tables\Actions\DeleteBulkAction::make(),
+                ]),
+            ]);
     }
 
     public static function getRelations(): array

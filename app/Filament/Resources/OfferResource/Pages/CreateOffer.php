@@ -12,6 +12,13 @@ class CreateOffer extends CreateRecord
 {
     protected static string $resource = OfferResource::class;
 
+    protected ?bool $hasDatabaseTransactions = true;
+
+    protected function afterCreate(): void
+    {
+        app(OfferService::class)->queueAnnouncementIfActive($this->getRecord());
+    }
+
     /**
      * @param  array<string, mixed>  $data
      * @return array<string, mixed>

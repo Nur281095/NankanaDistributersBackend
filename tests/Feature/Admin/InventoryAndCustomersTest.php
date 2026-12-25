@@ -4,6 +4,8 @@ use App\Enums\AdminStatus;
 use App\Enums\InventoryLogType;
 use App\Enums\UserStatus;
 use App\Exceptions\BusinessException;
+use App\Filament\Resources\InventoryLogResource\Pages\ListInventoryLogs;
+use App\Filament\Resources\UserResource;
 use App\Models\Admin;
 use App\Models\CustomerAddress;
 use App\Models\GuestCustomer;
@@ -13,9 +15,12 @@ use App\Models\User;
 use App\Services\InventoryService;
 use Database\Seeders\AdminSeeder;
 use Database\Seeders\DemoCatalogSeeder;
+use Filament\Facades\Filament;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Gate;
+use Livewire\Livewire;
 
-uses(Illuminate\Foundation\Testing\RefreshDatabase::class);
+uses(RefreshDatabase::class);
 
 beforeEach(function (): void {
     $this->seed([
@@ -113,6 +118,7 @@ describe('Admin inventory and customer policies', function (): void {
         expect(Gate::forUser($this->admin)->allows('viewAny', InventoryLog::class))->toBeTrue();
         expect(Gate::forUser($this->admin)->allows('view', $log))->toBeTrue();
         expect(Gate::forUser($this->admin)->allows('create', InventoryLog::class))->toBeFalse();
+        expect(Gate::forUser($this->admin)->allows('deleteAny', InventoryLog::class))->toBeTrue();
 
         expect(Gate::forUser($this->admin)->allows('viewAny', User::class))->toBeTrue();
         expect(Gate::forUser($this->admin)->allows('view', $user))->toBeTrue();
@@ -141,7 +147,65 @@ describe('Admin inventory and customer policies', function (): void {
     });
 });
 
+describe('Inventory log bulk deletion', function (): void {
+    it('deletes selected log entries without changing product stock', function (): void {
+        $stockQuantity = $this->product->stock_quantity;
+        $logs = collect([
+            InventoryLog::query()->create([
+                'product_id' => $this->product->id,
+                'admin_id' => $this->admin->id,
+                'type' => InventoryLogType::ManualAdjustment,
+                'old_quantity' => $stockQuantity,
+                'new_quantity' => $stockQuantity + 2,
+                'quantity_difference' => 2,
+                'reference_type' => 'manual_adjustment',
+            ]),
+            InventoryLog::query()->create([
+                'product_id' => $this->product->id,
+                'admin_id' => $this->admin->id,
+                'type' => InventoryLogType::ManualAdjustment,
+                'old_quantity' => $stockQuantity + 2,
+                'new_quantity' => $stockQuantity + 5,
+                'quantity_difference' => 3,
+                'reference_type' => 'manual_adjustment',
+            ]),
+        ]);
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($this->admin, 'admin');
+
+        Livewire::test(ListInventoryLogs::class)
+            ->assertSee('Remaining')
+            ->assertCanSeeTableRecords($logs)
+            ->callTableBulkAction('delete', $logs)
+            ->assertHasNoTableActionErrors();
+
+        foreach ($logs as $log) {
+            $this->assertModelMissing($log);
+        }
+
+        expect($this->product->fresh()->stock_quantity)->toBe($stockQuantity);
+    });
+});
+
 describe('Customer admin data', function (): void {
+    it('shows the customer area label and shop name on the customer profile', function (): void {
+        $this->actingAs($this->admin, 'admin');
+        $customer = User::factory()->create([
+            'area' => 'railway-road',
+            'shop_name' => 'Ali & Sons',
+        ]);
+        $legacyCustomer = User::factory()->create();
+
+        $this->get(UserResource::getUrl('view', ['record' => $customer], panel: 'admin'))
+            ->assertOk()
+            ->assertSee('Railway Road')
+            ->assertSee('Ali & Sons');
+
+        $this->get(UserResource::getUrl('view', ['record' => $legacyCustomer], panel: 'admin'))
+            ->assertOk();
+    });
+
     it('stores customer addresses for admin review', function (): void {
         $user = User::factory()->create(['status' => UserStatus::Active]);
 

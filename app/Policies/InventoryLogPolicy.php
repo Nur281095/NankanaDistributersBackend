@@ -29,6 +29,11 @@ class InventoryLogPolicy extends AdminResourcePolicy
 
     public function delete(Admin $admin, InventoryLog $inventoryLog): bool
     {
-        return false;
+        return $this->adminIsActive($admin);
+    }
+
+    public function deleteAny(Admin $admin): bool
+    {
+        return $this->adminIsActive($admin);
     }
 }

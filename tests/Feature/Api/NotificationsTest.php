@@ -5,8 +5,9 @@ use App\Enums\UserStatus;
 use App\Models\AppNotification;
 use App\Models\User;
 use App\Services\NotificationService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 
-uses(Illuminate\Foundation\Testing\RefreshDatabase::class);
+uses(RefreshDatabase::class);
 
 describe('Notifications API', function (): void {
     it('lists the authenticated users notifications with pagination', function (): void {
@@ -136,5 +137,6 @@ describe('Notifications API', function (): void {
     it('requires authentication', function (): void {
         $this->getJson('/api/v1/notifications')->assertUnauthorized();
         $this->getJson('/api/v1/notifications/unread-count')->assertUnauthorized();
+        $this->get('/api/v1/notifications/preferences')->assertUnauthorized();
     });
 });

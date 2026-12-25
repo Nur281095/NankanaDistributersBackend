@@ -10,6 +10,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Fillable([
     'user_id',
     'admin_id',
+    'order_status_log_id',
+    'announced_offer_id',
     'title',
     'message',
     'type',

@@ -11,6 +11,7 @@ class BusinessException extends Exception
         string $message,
         private readonly int $statusCode = Response::HTTP_UNPROCESSABLE_ENTITY,
         private readonly ?array $errors = null,
+        private readonly ?string $errorCode = null,
     ) {
         parent::__construct($message);
     }
@@ -18,6 +19,11 @@ class BusinessException extends Exception
     public function statusCode(): int
     {
         return $this->statusCode;
+    }
+
+    public function errorCode(): ?string
+    {
+        return $this->errorCode;
     }
 
     /**

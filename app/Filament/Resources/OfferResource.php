@@ -7,6 +7,7 @@ use App\Enums\DiscountType;
 use App\Filament\Forms\Components\PublicImageUpload;
 use App\Filament\Resources\OfferResource\Pages;
 use App\Filament\Resources\OfferResource\RelationManagers;
+use App\Filament\Support\OfferFormHelper;
 use App\Models\Offer;
 use App\Services\OfferService;
 use Filament\Forms;
@@ -23,6 +24,8 @@ use Illuminate\Support\Str;
 
 class OfferResource extends Resource
 {
+    private const AUDIENCES = ['both' => 'Shops and customers', 'shop' => 'Shops only', 'customer' => 'Customers only'];
+
     protected static ?string $model = Offer::class;
 
     protected static ?string $navigationIcon = 'heroicon-o-tag';
@@ -51,6 +54,12 @@ class OfferResource extends Resource
                             ->required()
                             ->default(CatalogStatus::Active)
                             ->native(false),
+                        Forms\Components\Select::make('audience')
+                            ->options(self::AUDIENCES)
+                            ->required()
+                            ->default('both')
+                            ->native(false)
+                            ->helperText('The discount applies on this audience\'s price.'),
                         Forms\Components\Textarea::make('description')
                             ->rows(4)
                             ->columnSpanFull(),
@@ -76,6 +85,7 @@ class OfferResource extends Resource
                             ->numeric()
                             ->minValue(0.01)
                             ->maxValue(fn (Get $get): ?float => $get('discount_type') === DiscountType::Percentage->value ? 100 : null)
+                            ->helperText('Fixed discounts apply per item. The best eligible price is used; offers are not combined.')
                             ->required(),
                     ]),
                 Forms\Components\Section::make('Schedule')
@@ -89,6 +99,21 @@ class OfferResource extends Resource
                             ->afterOrEqual('start_date')
                             ->native(false),
                     ]),
+                Forms\Components\Repeater::make('targets')
+                    ->label('Eligible products')
+                    ->helperText('Leave empty to include the whole catalog.')
+                    ->relationship()
+                    ->defaultItems(0)
+                    ->reorderable(false)
+                    ->visibleOn('create')
+                    ->columns(2)
+                    ->schema([OfferFormHelper::targetTypeField(), OfferFormHelper::targetIdField()])
+                    ->rules([fn (): \Closure => function (string $attribute, mixed $value, \Closure $fail): void {
+                        $keys = collect($value)->map(fn (array $row): string => ($row['target_type'] ?? '').':'.($row['target_id'] ?? ''));
+                        if ($keys->duplicates()->isNotEmpty()) {
+                            $fail('Each eligible target can only be added once.');
+                        }
+                    }]),
             ]);
     }
 
@@ -107,6 +132,9 @@ class OfferResource extends Resource
                                 CatalogStatus::Inactive => 'gray',
                             })
                             ->formatStateUsing(fn (CatalogStatus $state): string => Str::headline($state->value)),
+                        Infolists\Components\TextEntry::make('audience')
+                            ->badge()
+                            ->formatStateUsing(fn (string $state): string => self::AUDIENCES[$state] ?? $state),
                         Infolists\Components\ImageEntry::make('image')
                             ->disk('public')
                             ->visibility('public')
@@ -157,6 +185,9 @@ class OfferResource extends Resource
                 Tables\Columns\TextColumn::make('title')
                     ->searchable()
                     ->sortable(),
+                Tables\Columns\TextColumn::make('audience')
+                    ->badge()
+                    ->formatStateUsing(fn (string $state): string => self::AUDIENCES[$state] ?? $state),
                 Tables\Columns\TextColumn::make('discount_type')
                     ->badge()
                     ->formatStateUsing(fn (DiscountType $state): string => Str::headline($state->value))
@@ -183,6 +214,23 @@ class OfferResource extends Resource
                         CatalogStatus::Inactive => 'gray',
                     })
                     ->formatStateUsing(fn (CatalogStatus $state): string => Str::headline($state->value)),
+                Tables\Columns\TextColumn::make('availability')
+                    ->label('Availability')
+                    ->badge()
+                    ->state(function (Offer $record): string {
+                        $today = now(OfferService::TIMEZONE)->toDateString();
+                        if ($today > $record->end_date->toDateString()) {
+                            return 'Expired';
+                        }
+                        if ($record->status !== CatalogStatus::Active) {
+                            return 'Inactive';
+                        }
+                        if ($today < $record->start_date->toDateString()) {
+                            return 'Scheduled';
+                        }
+
+                        return 'Live';
+                    }),
                 Tables\Columns\IconColumn::make('is_currently_active')
                     ->label('Live now')
                     ->boolean()

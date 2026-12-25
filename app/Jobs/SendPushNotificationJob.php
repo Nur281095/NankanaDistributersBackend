@@ -2,105 +2,75 @@
 
 namespace App\Jobs;
 
+use App\Enums\NotificationType;
+use App\Enums\TokenStatus;
+use App\Jobs\Concerns\UsesPushQueue;
 use App\Models\AppNotification;
-use App\Models\User;
+use App\Models\DeviceToken;
 use App\Services\FcmPushService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
-use Illuminate\Support\Facades\DB;
 
 class SendPushNotificationJob implements ShouldQueue
 {
     use Queueable;
+    use UsesPushQueue;
 
     public int $tries = 3;
 
-    /**
-     * @var list<int>
-     */
+    /** @var list<int> */
     public array $backoff = [30, 120];
 
-    /**
-     * @param  array<string, mixed>  $data
-     */
+    /** @param array<string, mixed> $data */
     public function __construct(
         public int $userId,
         public string $title,
         public string $body,
         public array $data = [],
         public ?int $notificationId = null,
-    ) {}
+    ) {
+        $this->usePushQueue();
+    }
 
     public function handle(FcmPushService $fcmPushService): void
     {
-        if ($this->notificationId !== null && ! $this->claimPushSend()) {
+        if (! $fcmPushService->isEnabled()) {
             return;
         }
 
-        $user = User::query()->find($this->userId);
-
-        if ($user === null) {
-            return;
-        }
-
-        try {
-            $fcmPushService->sendToUser(
-                user: $user,
-                title: $this->title,
-                body: $this->body,
-                data: $this->data,
-            );
-        } catch (\Throwable $exception) {
-            if ($this->notificationId !== null) {
-                $this->releasePushClaim();
-            }
-
-            throw $exception;
-        }
-    }
-
-    private function claimPushSend(): bool
-    {
-        return DB::transaction(function (): bool {
-            /** @var AppNotification|null $notification */
-            $notification = AppNotification::query()
-                ->lockForUpdate()
-                ->whereKey($this->notificationId)
-                ->first();
-
-            if ($notification === null) {
-                return false;
-            }
-
-            $data = $notification->data ?? [];
-
-            if (($data['push_sent'] ?? false) === true) {
-                return false;
-            }
-
-            $data['push_sent'] = true;
-            $notification->update(['data' => $data]);
-
-            return true;
-        });
-    }
-
-    private function releasePushClaim(): void
-    {
-        DB::transaction(function (): void {
-            /** @var AppNotification|null $notification */
-            $notification = AppNotification::query()
-                ->lockForUpdate()
-                ->whereKey($this->notificationId)
-                ->first();
-
-            if ($notification === null) {
+        if ($this->notificationId !== null) {
+            $notification = AppNotification::query()->where('user_id', $this->userId)->find($this->notificationId);
+            if ($notification === null || ($notification->data['push_sent'] ?? false) === true) {
                 return;
             }
+        }
 
-            $data = $notification->data ?? [];
-            unset($data['push_sent']);
-            $notification->update(['data' => $data]);
-        });
+        $data = $this->data;
+        $data['recipient_user_id'] = $this->userId;
+        if ($this->notificationId !== null) {
+            $data['notification_id'] = $this->notificationId;
+        }
+
+        $body = ($data['type'] ?? null) === NotificationType::Payment->value
+            ? 'Open the app to view your payment update.'
+            : $this->body;
+
+        $devices = DeviceToken::query()->where('user_id', $this->userId)
+            ->where('status', TokenStatus::Active)->lazyById();
+
+        foreach ($devices as $device) {
+            if (str_starts_with($device->device_token, 'install_')) {
+                continue;
+            }
+
+            SendPushToDeviceJob::dispatch(
+                $this->userId,
+                $device->id,
+                $this->title,
+                $body,
+                $data,
+                $this->notificationId,
+            );
+        }
     }
 }

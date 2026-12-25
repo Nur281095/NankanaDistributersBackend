@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Enums\CatalogStatus;
 use App\Models\Offer;
+use App\Services\OfferService;
 use Illuminate\Console\Command;
 
 class ExpireOffersCommand extends Command
@@ -16,7 +17,7 @@ class ExpireOffersCommand extends Command
     {
         $expired = Offer::query()
             ->where('status', CatalogStatus::Active)
-            ->whereDate('end_date', '<', now()->toDateString())
+            ->where('end_date', '<', now(OfferService::TIMEZONE)->toDateString())
             ->update(['status' => CatalogStatus::Inactive]);
 
         $this->info("Expired {$expired} offer(s).");

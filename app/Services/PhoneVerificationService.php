@@ -119,6 +119,37 @@ class PhoneVerificationService
         });
     }
 
+    public function markVerified(User $user): void
+    {
+        $user->forceFill([
+            'phone_verified_at' => now(),
+            'phone_verified_method' => 'admin',
+        ])->save();
+    }
+
+    public function removeVerification(User $user): void
+    {
+        $user->forceFill([
+            'phone_verified_at' => null,
+            'phone_verified_method' => null,
+        ])->save();
+    }
+
+    /** Latest WhatsApp message matched to one of the user's codes, without the code hash. */
+    public function lastAttempt(User $user): ?PhoneVerification
+    {
+        return PhoneVerification::query()
+            ->select(['id', 'user_id', 'sender_phone', 'failure_reason', 'updated_at'])
+            ->where('user_id', $user->id)
+            ->where(fn ($query) => $query
+                ->whereNotNull('used_at')
+                ->orWhereNotNull('sender_phone')
+                ->orWhereNotNull('failure_reason'))
+            ->latest('updated_at')
+            ->latest('id')
+            ->first();
+    }
+
     /** Failure reported since the newest code was issued. */
     public function lastFailureReason(User $user): ?string
     {

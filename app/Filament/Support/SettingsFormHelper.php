@@ -116,6 +116,12 @@ class SettingsFormHelper
             'helper' => 'Orders require login. Shop accounts need an approved shop. Guests can still browse.',
             'public' => true,
         ],
+        'phone_verification_required' => [
+            'label' => 'Require phone verification',
+            'group' => 'Orders',
+            'helper' => 'Orders need a verified phone number. Turn on only after the updated app is released.',
+            'public' => true,
+        ],
         'points_enabled' => [
             'label' => 'Loyalty points enabled',
             'group' => 'Loyalty points',

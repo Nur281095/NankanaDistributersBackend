@@ -41,6 +41,13 @@ class UserPolicy extends AdminResourcePolicy
             && ! $user->trashed();
     }
 
+    public function managePhoneVerification(Admin $admin, User $user): bool
+    {
+        return $this->adminIsActive($admin)
+            && in_array($admin->role, [AdminRole::Admin, AdminRole::Manager], true)
+            && ! $user->trashed();
+    }
+
     public function adjustPoints(Admin $admin, User $user): bool
     {
         return $this->adminIsActive($admin)

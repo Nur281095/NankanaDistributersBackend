@@ -17,6 +17,7 @@ class OrderPresentation
             OrderStatus::OnWay => 'primary',
             OrderStatus::Delivered => 'success',
             OrderStatus::Cancelled => 'danger',
+            OrderStatus::OutOfStock => 'gray',
         };
     }
 

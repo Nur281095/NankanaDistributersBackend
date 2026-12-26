@@ -29,7 +29,13 @@ class SettingsFormHelper
         'delivery_charges' => [
             'label' => 'Standard delivery charges',
             'group' => 'Delivery',
-            'helper' => 'Applied when the free delivery threshold is not met.',
+            'helper' => 'Applied when the free delivery threshold is not met. Use 0 for no delivery fee.',
+            'public' => true,
+        ],
+        'tax_percent' => [
+            'label' => 'Order tax percent',
+            'group' => 'Orders',
+            'helper' => 'Percent added on top of the item total plus delivery. Example: 0.5 is half a percent. Use 0 to turn tax off.',
             'public' => true,
         ],
         'min_order_amount' => [

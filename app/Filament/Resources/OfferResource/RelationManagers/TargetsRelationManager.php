@@ -5,10 +5,8 @@ namespace App\Filament\Resources\OfferResource\RelationManagers;
 use App\Enums\OfferTargetType;
 use App\Filament\Support\OfferFormHelper;
 use App\Models\OfferTarget;
-use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Forms\Get;
-use Filament\Forms\Set;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Tables;
 use Filament\Tables\Table;
@@ -25,29 +23,8 @@ class TargetsRelationManager extends RelationManager
     {
         return $form
             ->schema([
-                Forms\Components\Select::make('target_type')
-                    ->label('Target type')
-                    ->enum(OfferTargetType::class)
-                    ->options(collect(OfferTargetType::cases())->mapWithKeys(
-                        fn (OfferTargetType $type): array => [$type->value => Str::headline($type->value)]
-                    )->all())
-                    ->required()
-                    ->live()
-                    ->afterStateUpdated(fn (Set $set) => $set('target_id', null))
-                    ->native(false),
-                Forms\Components\Select::make('target_id')
-                    ->label('Target')
-                    ->options(fn (Get $get): array => match (OfferTargetType::tryFrom((string) $get('target_type'))) {
-                        OfferTargetType::Company,
-                        OfferTargetType::Brand,
-                        OfferTargetType::Product => OfferFormHelper::targetOptions(
-                            OfferTargetType::from((string) $get('target_type'))
-                        ),
-                        default => [],
-                    })
-                    ->searchable()
-                    ->required()
-                    ->disabled(fn (Get $get): bool => blank($get('target_type')))
+                OfferFormHelper::targetTypeField(),
+                OfferFormHelper::targetIdField()
                     ->unique(
                         table: OfferTarget::class,
                         column: 'target_id',
@@ -60,8 +37,7 @@ class TargetsRelationManager extends RelationManager
                     )
                     ->validationMessages([
                         'unique' => 'This target is already attached to the offer.',
-                    ])
-                    ->native(false),
+                    ]),
             ]);
     }
 

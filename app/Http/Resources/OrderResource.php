@@ -2,10 +2,11 @@
 
 namespace App\Http\Resources;
 
+use App\Models\Order;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
-/** @mixin \App\Models\Order */
+/** @mixin Order */
 class OrderResource extends JsonResource
 {
     /**
@@ -30,7 +31,10 @@ class OrderResource extends JsonResource
             'subtotal' => $this->subtotal,
             'delivery_charges' => $this->delivery_charges,
             'discount_amount' => $this->discount_amount,
+            'tax_percent' => $this->tax_percent,
+            'tax_amount' => $this->tax_amount,
             'grand_total' => $this->grand_total,
+            'refund_due' => $this->refund_due,
             'payment_method' => $this->payment_method?->value,
             'payment_status' => $this->payment_status?->value,
             'order_status' => $this->order_status?->value,

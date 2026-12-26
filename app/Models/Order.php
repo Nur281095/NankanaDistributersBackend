@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\OrderPaymentStatus;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentMethod;
+use App\Services\OrderService;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -24,7 +25,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'subtotal',
     'delivery_charges',
     'discount_amount',
+    'tax_percent',
+    'tax_amount',
     'grand_total',
+    'refund_due',
     'payment_method',
     'payment_status',
     'order_status',
@@ -36,6 +40,13 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 ])]
 class Order extends Model
 {
+    protected static function booted(): void
+    {
+        static::deleting(function (Order $order): void {
+            app(OrderService::class)->restoreStockHeldByOrder($order);
+        });
+    }
+
     /**
      * @return BelongsTo<User, $this>
      */
@@ -86,7 +97,10 @@ class Order extends Model
             'subtotal' => 'decimal:2',
             'delivery_charges' => 'decimal:2',
             'discount_amount' => 'decimal:2',
+            'tax_percent' => 'decimal:2',
+            'tax_amount' => 'decimal:2',
             'grand_total' => 'decimal:2',
+            'refund_due' => 'decimal:2',
             'payment_method' => PaymentMethod::class,
             'payment_status' => OrderPaymentStatus::class,
             'order_status' => OrderStatus::class,

@@ -62,6 +62,7 @@ class EmailPlaceholderBuilder
         $frontendUrl = rtrim((string) config('app.frontend_url'), '/');
 
         return array_merge(self::forUser($user), [
+            'otp' => $plainToken,
             'reset_token' => $plainToken,
             'reset_link' => $frontendUrl.'/reset-password?phone='.urlencode($user->phone).'&token='.urlencode($plainToken),
         ]);

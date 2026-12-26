@@ -14,7 +14,9 @@ class SettingsSeeder extends Seeder
     private array $settings = [
         'business_name' => ['value' => 'Nankana Distributors', 'type' => SettingType::String],
         'currency' => ['value' => 'PKR', 'type' => SettingType::String],
-        'free_delivery_min_amount' => ['value' => '999', 'type' => SettingType::Integer],
+        // Cart/checkout fee rules — keep in sync with SettingsService defaults.
+        // Production: set these in Admin → Settings, then clear settings cache.
+        'free_delivery_min_amount' => ['value' => '1000', 'type' => SettingType::Integer],
         'delivery_charges' => ['value' => '150', 'type' => SettingType::Integer],
         'order_cancel_limit_minutes' => ['value' => '5', 'type' => SettingType::Integer],
         'min_order_amount' => ['value' => '0', 'type' => SettingType::Integer],

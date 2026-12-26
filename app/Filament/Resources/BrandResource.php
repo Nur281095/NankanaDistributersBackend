@@ -13,6 +13,7 @@ use Filament\Infolists;
 use Filament\Infolists\Infolist;
 use Filament\Resources\Resource;
 use Filament\Tables;
+use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
@@ -128,15 +129,19 @@ class BrandResource extends Resource
             ])
             ->filters([
                 Tables\Filters\SelectFilter::make('company_id')
+                    ->label('Company')
                     ->relationship('company', 'name')
                     ->searchable()
-                    ->preload(),
+                    ->preload()
+                    ->native(false)
+                    ->placeholder('All companies'),
                 Tables\Filters\SelectFilter::make('status')
                     ->options(collect(CatalogStatus::cases())->mapWithKeys(
                         fn (CatalogStatus $status): array => [$status->value => Str::headline($status->value)]
                     )->all()),
                 Tables\Filters\TrashedFilter::make(),
-            ])
+            ], layout: FiltersLayout::AboveContent)
+            ->filtersFormColumns(3)
             ->actions([
                 Tables\Actions\ViewAction::make(),
                 Tables\Actions\EditAction::make(),

@@ -37,7 +37,9 @@ return [
 
     'fcm' => [
         'enabled' => env('FCM_ENABLED', false),
-        'server_key' => env('FCM_SERVER_KEY'),
+        'project_id' => env('FCM_PROJECT_ID'),
+        'credentials_path' => env('GOOGLE_APPLICATION_CREDENTIALS'),
+        'queue_connection' => env('FCM_QUEUE_CONNECTION'),
     ],
 
 ];

@@ -6,6 +6,8 @@ use App\Enums\CatalogStatus;
 use App\Enums\DiscountType;
 use App\Models\Concerns\CleansPublicMedia;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -41,6 +43,14 @@ class Offer extends Model
         return $this->hasMany(OfferTarget::class);
     }
 
+    #[Scope]
+    protected function activeOn(Builder $query, string $date): void
+    {
+        $query->where('status', CatalogStatus::Active)
+            ->whereDate('start_date', '<=', $date)
+            ->whereDate('end_date', '>=', $date);
+    }
+
     /**
      * @return array<string, string>
      */
@@ -52,6 +62,9 @@ class Offer extends Model
             'start_date' => 'date',
             'end_date' => 'date',
             'status' => CatalogStatus::class,
+            'announcement_started_at' => 'datetime',
+            'announcement_cursor' => 'integer',
+            'announced_at' => 'datetime',
         ];
     }
 }

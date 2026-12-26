@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Jobs\Concerns\UsesPushQueue;
 use App\Services\NotificationService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -9,6 +10,7 @@ use Illuminate\Foundation\Queue\Queueable;
 class SendAppNotificationJob implements ShouldQueue
 {
     use Queueable;
+    use UsesPushQueue;
 
     public int $tries = 3;
 
@@ -19,7 +21,12 @@ class SendAppNotificationJob implements ShouldQueue
 
     public function __construct(
         public int $notificationId,
-    ) {}
+        bool $customer = false,
+    ) {
+        if ($customer) {
+            $this->usePushQueue();
+        }
+    }
 
     public function handle(NotificationService $notificationService): void
     {

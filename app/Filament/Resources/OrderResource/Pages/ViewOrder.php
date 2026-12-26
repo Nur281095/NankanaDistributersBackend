@@ -16,6 +16,16 @@ class ViewOrder extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
+            Actions\Action::make('printOrder')
+                ->label('Print')
+                ->icon('heroicon-o-printer')
+                ->url(fn (): string => route('filament.admin.orders.slip.print', $this->getRecord()))
+                ->openUrlInNewTab(),
+            Actions\Action::make('downloadOrder')
+                ->label('Download')
+                ->icon('heroicon-o-arrow-down-tray')
+                ->url(fn (): string => route('filament.admin.orders.slip.download', $this->getRecord()))
+                ->openUrlInNewTab(),
             MarkCodReceivedAction::make(),
             UpdateOrderStatusAction::make(),
             CancelOrderAction::make(),

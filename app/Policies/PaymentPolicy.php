@@ -29,6 +29,6 @@ class PaymentPolicy extends AdminResourcePolicy
 
     public function delete(Admin $admin, Payment $payment): bool
     {
-        return false;
+        return $this->adminIsActive($admin);
     }
 }

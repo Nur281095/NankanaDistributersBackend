@@ -9,7 +9,6 @@ use App\Filament\Widgets\Concerns\RequiresActiveAdmin;
 use App\Services\DashboardService;
 use Filament\Widgets\ChartWidget;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
-use Illuminate\Support\Str;
 
 class OrdersByStatusChartWidget extends ChartWidget
 {
@@ -43,7 +42,7 @@ class OrdersByStatusChartWidget extends ChartWidget
                 continue;
             }
 
-            $labels[] = Str::headline($status->value);
+            $labels[] = $status->label();
             $data[] = $count;
             $colors[] = $this->colorForStatus($status);
         }

@@ -10,7 +10,6 @@ use Filament\Actions\Action;
 use Filament\Forms;
 use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Str;
 
 class UpdateOrderStatusAction
 {
@@ -26,7 +25,7 @@ class UpdateOrderStatusAction
                 $forwardStatuses = collect($orderService->allowedNextStatuses($record))
                     ->reject(fn (OrderStatus $status): bool => $status === OrderStatus::Cancelled)
                     ->mapWithKeys(
-                        fn (OrderStatus $status): array => [$status->value => Str::headline($status->value)]
+                        fn (OrderStatus $status): array => [$status->value => $status->label()]
                     );
 
                 return [
@@ -74,7 +73,7 @@ class UpdateOrderStatusAction
 
                 Notification::make()
                     ->title('Order status updated')
-                    ->body('Status is now '.Str::headline($record->fresh()->order_status->value).'.')
+                    ->body('Status is now '.$record->fresh()->order_status->label().'.')
                     ->success()
                     ->send();
             });

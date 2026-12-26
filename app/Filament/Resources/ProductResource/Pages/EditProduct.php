@@ -4,6 +4,7 @@ namespace App\Filament\Resources\ProductResource\Pages;
 
 use App\Filament\Actions\AdjustStockAction;
 use App\Filament\Concerns\NormalizesCatalogSlug;
+use App\Filament\Concerns\RedirectsToResourceIndex;
 use App\Filament\Resources\ProductResource;
 use App\Models\Brand;
 use Filament\Actions;
@@ -13,6 +14,7 @@ use Illuminate\Validation\ValidationException;
 class EditProduct extends EditRecord
 {
     use NormalizesCatalogSlug;
+    use RedirectsToResourceIndex;
 
     protected static string $resource = ProductResource::class;
 

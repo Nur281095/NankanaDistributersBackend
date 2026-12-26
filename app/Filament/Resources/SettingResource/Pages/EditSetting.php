@@ -2,9 +2,9 @@
 
 namespace App\Filament\Resources\SettingResource\Pages;
 
+use App\Enums\SettingType;
 use App\Filament\Resources\SettingResource;
 use App\Filament\Support\SettingsFormHelper;
-use App\Enums\SettingType;
 use App\Models\Setting;
 use App\Services\SettingsService;
 use Filament\Forms;
@@ -35,7 +35,7 @@ class EditSetting extends EditRecord
                             ->disabled(),
                         Forms\Components\TextInput::make('type')
                             ->disabled()
-                            ->formatStateUsing(fn (SettingType $state): string => ucfirst($state->value)),
+                            ->formatStateUsing(fn (string $state): string => ucfirst($state)),
                         Forms\Components\Placeholder::make('visibility')
                             ->label('API visibility')
                             ->content(SettingsFormHelper::isPublic($setting->key)
@@ -51,6 +51,19 @@ class EditSetting extends EditRecord
      */
     private function valueFields(Setting $setting): array
     {
+        if ($setting->key === 'tax_percent') {
+            return [
+                Forms\Components\TextInput::make('value')
+                    ->label('Value')
+                    ->numeric()
+                    ->minValue(0)
+                    ->maxValue(100)
+                    ->step(0.01)
+                    ->required()
+                    ->rule('regex:/^\d+(\.\d{1,2})?$/'),
+            ];
+        }
+
         return match ($setting->type) {
             SettingType::Boolean => [
                 Forms\Components\Toggle::make('value')

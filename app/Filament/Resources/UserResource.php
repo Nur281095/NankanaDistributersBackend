@@ -5,6 +5,7 @@ namespace App\Filament\Resources;
 use App\Enums\UserStatus;
 use App\Filament\Resources\UserResource\Pages;
 use App\Filament\Resources\UserResource\RelationManagers;
+use App\Filament\Support\CustomerIdentity;
 use App\Models\User;
 use Filament\Forms;
 use Filament\Forms\Form;
@@ -13,7 +14,9 @@ use Filament\Infolists\Infolist;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Support\Str;
 
@@ -42,6 +45,9 @@ class UserResource extends Resource
     {
         return $form
             ->schema([
+                Forms\Components\Placeholder::make('customer_identity')
+                    ->hiddenLabel()
+                    ->content(fn (User $record): Htmlable => CustomerIdentity::title($record)),
                 Forms\Components\Section::make('Account status')
                     ->schema([
                         Forms\Components\Select::make('status')
@@ -62,7 +68,7 @@ class UserResource extends Resource
                 Infolists\Components\Section::make('Customer profile')
                     ->columns(2)
                     ->schema([
-                        Infolists\Components\TextEntry::make('name'),
+                        CustomerIdentity::entry('name')->label('Customer')->columnSpanFull(),
                         Infolists\Components\TextEntry::make('phone'),
                         Infolists\Components\TextEntry::make('email')
                             ->placeholder('—'),
@@ -93,8 +99,9 @@ class UserResource extends Resource
         return $table
             ->defaultSort('created_at', 'desc')
             ->columns([
-                Tables\Columns\TextColumn::make('name')
-                    ->searchable()
+                CustomerIdentity::column('name')
+                    ->label('Customer')
+                    ->searchable(['name', 'shop_name', 'area'])
                     ->sortable(),
                 Tables\Columns\TextColumn::make('phone')
                     ->searchable()
@@ -134,8 +141,13 @@ class UserResource extends Resource
                 Tables\Actions\ViewAction::make(),
                 Tables\Actions\EditAction::make()
                     ->label('Update status'),
+                Tables\Actions\DeleteAction::make(),
             ])
-            ->bulkActions([]);
+            ->bulkActions([
+                Tables\Actions\BulkActionGroup::make([
+                    Tables\Actions\DeleteBulkAction::make(),
+                ]),
+            ]);
     }
 
     public static function getRelations(): array
@@ -164,6 +176,11 @@ class UserResource extends Resource
 
     public static function getGloballySearchableAttributes(): array
     {
-        return ['name', 'phone', 'email'];
+        return ['name', 'shop_name', 'area', 'phone', 'email'];
+    }
+
+    public static function getGlobalSearchResultTitle(Model $record): string|Htmlable
+    {
+        return CustomerIdentity::title($record);
     }
 }

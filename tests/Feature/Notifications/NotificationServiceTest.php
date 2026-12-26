@@ -3,17 +3,15 @@
 use App\Enums\AdminStatus;
 use App\Enums\NotificationType;
 use App\Jobs\SendAppNotificationJob;
-use App\Jobs\SendPushNotificationJob;
 use App\Models\Admin;
 use App\Models\AppNotification;
 use App\Models\User;
 use App\Services\NotificationService;
 use Database\Seeders\AdminSeeder;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Queue;
 
-uses(RefreshDatabase::class);
+uses(Illuminate\Foundation\Testing\RefreshDatabase::class);
 
 beforeEach(function (): void {
     $this->seed(AdminSeeder::class);
@@ -37,7 +35,7 @@ describe('NotificationService', function (): void {
         expect($notification->admin_id)->toBeNull();
         expect($notification->type)->toBe(NotificationType::Order);
         expect($notification->is_read)->toBeFalse();
-        expect($notification->data['order_id'] ?? null)->toBe(12);
+        expect($notification->data)->toBe(['order_id' => 12]);
     });
 
     it('creates an in-app notification for an admin', function (): void {
@@ -56,23 +54,21 @@ describe('NotificationService', function (): void {
         expect($notification->user_id)->toBeNull();
     });
 
-    it('persists the notification immediately and queues push delivery', function (): void {
+    it('queues notification creation through the job', function (): void {
         Queue::fake();
 
         $user = User::factory()->create();
 
-        $notification = app(NotificationService::class)->queueForUser(
+        app(NotificationService::class)->queueForUser(
             user: $user,
             title: 'Payment received',
             message: 'Your payment was successful.',
             type: NotificationType::Payment,
         );
 
-        expect($notification->user_id)->toBe($user->id);
-        expect($notification->type)->toBe(NotificationType::Payment);
-
-        Queue::assertPushed(SendAppNotificationJob::class, function (SendAppNotificationJob $job) use ($notification): bool {
-            return $job->notificationId === $notification->id;
+        Queue::assertPushed(SendAppNotificationJob::class, function (SendAppNotificationJob $job) use ($user): bool {
+            return $job->userId === $user->id
+                && $job->type === NotificationType::Payment;
         });
     });
 
@@ -119,12 +115,12 @@ describe('NotificationService', function (): void {
 });
 
 describe('SendAppNotificationJob', function (): void {
-    it('dispatches push only once for a queued customer notification', function (): void {
-        Queue::fake();
-
+    it('persists a queued customer notification', function (): void {
         $user = User::factory()->create();
-        $notification = app(NotificationService::class)->queueForUser(
-            user: $user,
+
+        $job = new SendAppNotificationJob(
+            userId: $user->id,
+            adminId: null,
             title: 'Order placed',
             message: 'Your order ORD-1001 was placed.',
             type: NotificationType::Order,
@@ -133,12 +129,14 @@ describe('SendAppNotificationJob', function (): void {
             referenceId: 7,
         );
 
-        $job = new SendAppNotificationJob($notification->id);
-        $job->handle(app(NotificationService::class));
         $job->handle(app(NotificationService::class));
 
-        Queue::assertPushed(SendPushNotificationJob::class, 1);
-        expect(AppNotification::query()->where('user_id', $user->id)->count())->toBe(1);
+        $this->assertDatabaseHas('app_notifications', [
+            'user_id' => $user->id,
+            'title' => 'Order placed',
+            'type' => NotificationType::Order->value,
+            'reference_id' => 7,
+        ]);
     });
 });
 

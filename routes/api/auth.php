@@ -14,7 +14,9 @@ Route::prefix('auth')->group(function (): void {
 
     Route::middleware(['auth:sanctum', 'user.active'])->group(function (): void {
         Route::post('logout', [AuthController::class, 'logout']);
+        Route::delete('account', [AuthController::class, 'destroyAccount']);
         Route::get('profile', [AuthController::class, 'profile']);
+        Route::get('profile/photo/{photo}', [AuthController::class, 'profilePhoto']);
         Route::match(['put', 'patch'], 'profile', [AuthController::class, 'updateProfile']);
     });
 });

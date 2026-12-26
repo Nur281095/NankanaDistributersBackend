@@ -7,6 +7,7 @@ use App\Enums\DiscountType;
 use App\Filament\Forms\Components\PublicImageUpload;
 use App\Filament\Resources\OfferResource\Pages;
 use App\Filament\Resources\OfferResource\RelationManagers;
+use App\Filament\Support\OfferFormHelper;
 use App\Models\Offer;
 use App\Services\OfferService;
 use Filament\Forms;
@@ -76,6 +77,7 @@ class OfferResource extends Resource
                             ->numeric()
                             ->minValue(0.01)
                             ->maxValue(fn (Get $get): ?float => $get('discount_type') === DiscountType::Percentage->value ? 100 : null)
+                            ->helperText('Fixed discounts apply per item. The best eligible price is used; offers are not combined.')
                             ->required(),
                     ]),
                 Forms\Components\Section::make('Schedule')
@@ -89,6 +91,21 @@ class OfferResource extends Resource
                             ->afterOrEqual('start_date')
                             ->native(false),
                     ]),
+                Forms\Components\Repeater::make('targets')
+                    ->label('Eligible products')
+                    ->helperText('Leave empty to include the whole catalog.')
+                    ->relationship()
+                    ->defaultItems(0)
+                    ->reorderable(false)
+                    ->visibleOn('create')
+                    ->columns(2)
+                    ->schema([OfferFormHelper::targetTypeField(), OfferFormHelper::targetIdField()])
+                    ->rules([fn (): \Closure => function (string $attribute, mixed $value, \Closure $fail): void {
+                        $keys = collect($value)->map(fn (array $row): string => ($row['target_type'] ?? '').':'.($row['target_id'] ?? ''));
+                        if ($keys->duplicates()->isNotEmpty()) {
+                            $fail('Each eligible target can only be added once.');
+                        }
+                    }]),
             ]);
     }
 
@@ -183,6 +200,23 @@ class OfferResource extends Resource
                         CatalogStatus::Inactive => 'gray',
                     })
                     ->formatStateUsing(fn (CatalogStatus $state): string => Str::headline($state->value)),
+                Tables\Columns\TextColumn::make('availability')
+                    ->label('Availability')
+                    ->badge()
+                    ->state(function (Offer $record): string {
+                        $today = now(OfferService::TIMEZONE)->toDateString();
+                        if ($today > $record->end_date->toDateString()) {
+                            return 'Expired';
+                        }
+                        if ($record->status !== CatalogStatus::Active) {
+                            return 'Inactive';
+                        }
+                        if ($today < $record->start_date->toDateString()) {
+                            return 'Scheduled';
+                        }
+
+                        return 'Live';
+                    }),
                 Tables\Columns\IconColumn::make('is_currently_active')
                     ->label('Live now')
                     ->boolean()

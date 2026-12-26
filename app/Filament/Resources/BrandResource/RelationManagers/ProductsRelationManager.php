@@ -4,6 +4,7 @@ namespace App\Filament\Resources\BrandResource\RelationManagers;
 
 use App\Enums\CatalogStatus;
 use App\Filament\Forms\ProductForm;
+use App\Filament\Resources\ProductResource;
 use App\Filament\Support\CatalogFormHelper;
 use App\Filament\Support\LowStockRow;
 use App\Models\Product;
@@ -29,6 +30,9 @@ class ProductsRelationManager extends RelationManager
     {
         return $table
             ->recordTitleAttribute('name')
+            ->recordUrl(fn (Product $record): string => ProductResource::getUrl('view', [
+                'record' => $record,
+            ]))
             ->defaultSort('sort_order', 'asc')
             ->recordClasses(fn (Product $record): ?string => LowStockRow::classes($record))
             ->columns([
@@ -57,7 +61,22 @@ class ProductsRelationManager extends RelationManager
                     ->color(fn (Product $record): string => $record->isLowStock()
                         ? 'danger'
                         : 'success'),
+                Tables\Columns\TextColumn::make('items_per_carton')
+                    ->label('Packing')
+                    ->formatStateUsing(fn (int $state, Product $record): string => sprintf(
+                        '%d / %s',
+                        $state,
+                        Str::lower($record->pack_label ?? 'Carton'),
+                    ))
+                    ->placeholder('—')
+                    ->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\IconColumn::make('is_featured')
+                    ->boolean(),
+                Tables\Columns\IconColumn::make('is_on_sale')
+                    ->label('On sale')
+                    ->boolean(),
+                Tables\Columns\IconColumn::make('is_new_arrival')
+                    ->label('New')
                     ->boolean(),
                 Tables\Columns\IconColumn::make('is_suggested')
                     ->boolean(),
@@ -66,6 +85,10 @@ class ProductsRelationManager extends RelationManager
                     ->formatStateUsing(fn (CatalogStatus $state): string => Str::headline($state->value)),
             ])
             ->filters([
+                Tables\Filters\TernaryFilter::make('is_on_sale')
+                    ->label('On sale'),
+                Tables\Filters\TernaryFilter::make('is_new_arrival')
+                    ->label('New arrival'),
                 Tables\Filters\TrashedFilter::make(),
             ])
             ->headerActions([
@@ -83,15 +106,14 @@ class ProductsRelationManager extends RelationManager
                     }),
             ])
             ->actions([
+                Tables\Actions\ViewAction::make()
+                    ->url(fn (Product $record): string => ProductResource::getUrl('view', [
+                        'record' => $record,
+                    ])),
                 Tables\Actions\EditAction::make()
-                    ->modalWidth('5xl')
-                    ->mutateFormDataUsing(function (array $data, Product $record): array {
-                        $data['slug'] = filled($record->slug)
-                            ? (string) $record->slug
-                            : CatalogFormHelper::uniqueSlug($data['name'], 'products', $record->id);
-
-                        return $data;
-                    }),
+                    ->url(fn (Product $record): string => ProductResource::getUrl('edit', [
+                        'record' => $record,
+                    ])),
                 Tables\Actions\DeleteAction::make(),
                 Tables\Actions\ForceDeleteAction::make(),
                 Tables\Actions\RestoreAction::make(),

@@ -10,9 +10,12 @@ use Throwable;
 /**
  * Shared public-disk image upload for Filament.
  *
- * FilePond's default "Waiting for size" state hangs when it cannot probe the
- * remote file (subdomain admin, CORS, or size=0 from fetchFileInformation(false)).
- * We hydrate name/size/mime/url from the local public disk instead.
+ * FilePond hangs on "Waiting for size" when it cannot probe remote files
+ * (admin subdomain / CORS). We hydrate name/size/mime from the local disk
+ * and always return a same-origin preview URL.
+ *
+ * Important: never return null just because exists() fails — Filament treats
+ * null as "remove this file", which looks like upload hits 100% then vanishes.
  */
 final class PublicImageUpload
 {
@@ -28,21 +31,18 @@ final class PublicImageUpload
             ->downloadable()
             ->maxSize(4096)
             ->getUploadedFileUsing(function (BaseFileUpload $component, string $file, string|array|null $storedFileNames): ?array {
+                if (blank($file)) {
+                    return null;
+                }
+
                 $disk = $component->getDiskName() ?: 'public';
                 $storage = Storage::disk($disk);
-
-                try {
-                    if (! $storage->exists($file)) {
-                        return null;
-                    }
-                } catch (Throwable) {
-                    // Shared hosts can throw on exists(); still try to build a preview.
-                }
+                $normalized = ltrim(str_replace('\\', '/', $file), '/');
 
                 $absolutePath = null;
 
                 try {
-                    $absolutePath = $storage->path($file);
+                    $absolutePath = $storage->path($normalized);
                 } catch (Throwable) {
                     $absolutePath = null;
                 }
@@ -56,22 +56,36 @@ final class PublicImageUpload
                     : null;
 
                 if ($mime === null) {
-                    $mime = match (strtolower(pathinfo($file, PATHINFO_EXTENSION))) {
+                    $mime = match (strtolower(pathinfo($normalized, PATHINFO_EXTENSION))) {
                         'jpg', 'jpeg' => 'image/jpeg',
                         'png' => 'image/png',
                         'gif' => 'image/gif',
                         'webp' => 'image/webp',
                         'svg' => 'image/svg+xml',
-                        default => 'application/octet-stream',
+                        default => 'image/jpeg',
                     };
                 }
 
-                // Same-origin absolute URL for the current admin host (not APP_URL).
-                $url = url('/storage/'.ltrim(str_replace('\\', '/', $file), '/'));
+                // Relative same-origin URL so admin.* and apex both preview correctly.
+                $url = '/storage/'.$normalized;
+
+                try {
+                    $diskUrl = $storage->url($normalized);
+                    if (is_string($diskUrl) && str_starts_with($diskUrl, '/')) {
+                        $url = $diskUrl;
+                    } elseif (is_string($diskUrl) && str_starts_with($diskUrl, 'http')) {
+                        $path = parse_url($diskUrl, PHP_URL_PATH);
+                        if (is_string($path) && $path !== '') {
+                            $url = $path;
+                        }
+                    }
+                } catch (Throwable) {
+                    // Keep the /storage/... fallback.
+                }
 
                 $displayName = is_array($storedFileNames)
-                    ? ($storedFileNames[$file] ?? basename($file))
-                    : ($storedFileNames ?: basename($file));
+                    ? ($storedFileNames[$file] ?? $storedFileNames[$normalized] ?? basename($normalized))
+                    : ($storedFileNames ?: basename($normalized));
 
                 return [
                     'name' => $displayName,

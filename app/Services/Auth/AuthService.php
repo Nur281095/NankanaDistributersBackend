@@ -5,8 +5,12 @@ namespace App\Services\Auth;
 use App\Enums\UserStatus;
 use App\Exceptions\BusinessException;
 use App\Models\User;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\Response;
+use Throwable;
 
 class AuthService
 {
@@ -15,18 +19,24 @@ class AuthService
     ) {}
 
     /**
-     * @param  array{name: string, phone: string, email?: string|null, password: string}  $data
+     * @param  array{name: string, phone: string, email?: string|null, area?: string, shop_name?: string|null, password: string}  $data
      * @return array{user: User, token: string}
      */
     public function register(array $data): array
     {
-        $user = User::query()->create([
-            'name' => $data['name'],
-            'phone' => $data['phone'],
-            'email' => $data['email'] ?? null,
-            'password' => $data['password'],
-            'status' => UserStatus::Active,
-        ]);
+        $user = DB::transaction(function () use ($data): User {
+            $this->releaseDeletedIdentity($data['phone'], $data['email'] ?? null);
+
+            return User::query()->create([
+                'name' => $data['name'],
+                'phone' => $data['phone'],
+                'email' => $data['email'] ?? null,
+                'area' => $data['area'] ?? null,
+                'shop_name' => $data['shop_name'] ?? null,
+                'password' => $data['password'],
+                'status' => UserStatus::Active,
+            ]);
+        });
 
         return $this->issueToken($user);
     }
@@ -38,7 +48,23 @@ class AuthService
     {
         $user = User::query()->where('phone', $phone)->first();
 
-        if ($user === null || ! Hash::check($password, (string) $user->password)) {
+        if ($user === null) {
+            $deleted = User::onlyTrashed()->where('phone', $phone)->first();
+
+            if ($deleted !== null && Hash::check($password, (string) $deleted->password)) {
+                throw new BusinessException(
+                    'Your account is disabled. Please contact support or create a new account to use the app.',
+                    Response::HTTP_FORBIDDEN,
+                );
+            }
+
+            throw new BusinessException(
+                'Invalid phone number or password.',
+                Response::HTTP_UNPROCESSABLE_ENTITY,
+            );
+        }
+
+        if (! Hash::check($password, (string) $user->password)) {
             throw new BusinessException(
                 'Invalid phone number or password.',
                 Response::HTTP_UNPROCESSABLE_ENTITY,
@@ -61,9 +87,57 @@ class AuthService
     }
 
     /**
-     * @param  array{name?: string, email?: string|null, phone?: string, password?: string}  $data
+     * @param  array{name?: string, email?: string|null, phone?: string, area?: string, shop_name?: string|null, password?: string, photo?: UploadedFile}  $data
      */
     public function updateProfile(User $user, array $data): User
+    {
+        $path = ($data['photo'] ?? null)?->store("profile-photos/{$user->id}", 'local');
+        if ($path === false) {
+            throw new BusinessException('Could not store your profile photo. Please try again.', Response::HTTP_SERVICE_UNAVAILABLE);
+        }
+
+        try {
+            return DB::transaction(function () use ($user, $data, $path): User {
+                $user = User::query()->lockForUpdate()->findOrFail($user->id);
+                if ($user->status !== UserStatus::Active) {
+                    throw new BusinessException('Your account is not active. Please contact support.', Response::HTTP_FORBIDDEN);
+                }
+
+                $previousPath = $user->profile_photo_path;
+                if ($path !== null) {
+                    $user->profile_photo_path = $path;
+                }
+
+                $updated = $this->saveProfileDetails($user, $data);
+
+                if ($path !== null && $previousPath !== null && $previousPath !== $path) {
+                    DB::afterCommit(fn () => $this->deleteProfilePhoto($previousPath));
+                }
+
+                return $updated;
+            });
+        } catch (Throwable $exception) {
+            if ($path !== null) {
+                $this->deleteProfilePhoto($path);
+            }
+
+            throw $exception;
+        }
+    }
+
+    private function deleteProfilePhoto(string $path): void
+    {
+        try {
+            Storage::disk('local')->delete($path);
+        } catch (Throwable $exception) {
+            report($exception);
+        }
+    }
+
+    /**
+     * @param  array{name?: string, email?: string|null, phone?: string, area?: string, shop_name?: string|null, password?: string}  $data
+     */
+    private function saveProfileDetails(User $user, array $data): User
     {
         if (isset($data['phone']) && $data['phone'] !== $user->phone) {
             $exists = User::query()
@@ -109,6 +183,14 @@ class AuthService
             $user->phone = $data['phone'];
         }
 
+        if (isset($data['area'])) {
+            $user->area = $data['area'];
+        }
+
+        if (array_key_exists('shop_name', $data)) {
+            $user->shop_name = $data['shop_name'];
+        }
+
         if (! empty($data['password'])) {
             $user->password = $data['password'];
         }
@@ -116,6 +198,29 @@ class AuthService
         $user->save();
 
         return $user->fresh();
+    }
+
+    /**
+     * A soft-deleted customer still owns the unique phone and email.
+     * Move those aside so the same person can register a new account.
+     */
+    private function releaseDeletedIdentity(string $phone, ?string $email): void
+    {
+        $deletedAccounts = User::onlyTrashed()
+            ->where(function ($query) use ($phone, $email): void {
+                $query->where('phone', $phone);
+
+                if ($email !== null && $email !== '') {
+                    $query->orWhere('email', $email);
+                }
+            })
+            ->get();
+
+        foreach ($deletedAccounts as $deleted) {
+            $deleted->phone = 'del'.$deleted->id;
+            $deleted->email = 'deleted-'.$deleted->id.'@disabled.local';
+            $deleted->save();
+        }
     }
 
     private function ensureUserCanAuthenticate(User $user): void

@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\ProductResource\Pages;
 
 use App\Filament\Concerns\NormalizesCatalogSlug;
+use App\Filament\Concerns\RedirectsToResourceIndex;
 use App\Filament\Resources\ProductResource;
 use App\Models\Brand;
 use Filament\Resources\Pages\CreateRecord;
@@ -11,6 +12,7 @@ use Illuminate\Validation\ValidationException;
 class CreateProduct extends CreateRecord
 {
     use NormalizesCatalogSlug;
+    use RedirectsToResourceIndex;
 
     protected static string $resource = ProductResource::class;
 

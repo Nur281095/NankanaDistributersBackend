@@ -110,6 +110,7 @@ class CartService
      *     product_id: int,
      *     product_name: string,
      *     sku_code: string,
+     *     unit: string|null,
      *     quantity: int,
      *     unit_price: string,
      *     line_total: string
@@ -132,14 +133,20 @@ class CartService
             $product = $this->catalogService->findPurchasableProduct($item->product_id);
             $this->catalogService->assertStockAvailable($product, $item->quantity);
 
-            $unitPrice = $this->catalogService->salePrice($product);
+            $pricing = app(OfferPricingService::class)->price($product);
+            $unitPrice = $pricing['unit_price'];
 
             $lines[] = [
                 'product_id' => $product->id,
                 'product_name' => $product->name,
                 'sku_code' => $product->sku_code,
+                'unit' => $product->unit,
                 'quantity' => $item->quantity,
                 'unit_price' => $unitPrice,
+                'original_unit_price' => $pricing['regular_price'],
+                'unit_savings' => $pricing['unit_savings'],
+                'offer_id_snapshot' => $pricing['offer_id'],
+                'offer_title_snapshot' => $pricing['offer_title'],
                 'line_total' => bcmul($unitPrice, (string) $item->quantity, 2),
                 'product' => $product,
             ];

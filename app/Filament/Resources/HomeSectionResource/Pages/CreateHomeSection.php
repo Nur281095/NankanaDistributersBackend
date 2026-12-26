@@ -34,7 +34,8 @@ class CreateHomeSection extends CreateRecord
         /** @var HomeSection $section */
         $section = $this->record;
 
-        if ($section->type === HomeSectionType::Slider && $section->slider === null) {
+        if (in_array($section->type, [HomeSectionType::Slider, HomeSectionType::PromoSlider], true)
+            && $section->slider === null) {
             $section->slider()->create([
                 'autoplay' => true,
                 'interval_ms' => 4000,

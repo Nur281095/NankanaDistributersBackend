@@ -2,6 +2,7 @@
 
 namespace App\Policies;
 
+use App\Enums\AdminRole;
 use App\Models\Admin;
 use App\Models\User;
 
@@ -27,9 +28,14 @@ class UserPolicy extends AdminResourcePolicy
         return $this->adminIsActive($admin);
     }
 
+    public function manageHomeLayoutAccess(Admin $admin, User $user): bool
+    {
+        return $this->adminIsActive($admin) && $admin->role === AdminRole::Admin && ! $user->trashed();
+    }
+
     public function delete(Admin $admin, User $user): bool
     {
-        return false;
+        return $this->adminIsActive($admin);
     }
 
     public function restore(Admin $admin, User $user): bool

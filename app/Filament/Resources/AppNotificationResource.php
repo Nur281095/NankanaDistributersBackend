@@ -5,13 +5,17 @@ namespace App\Filament\Resources;
 use App\Enums\NotificationType;
 use App\Filament\Actions\MarkNotificationReadAction;
 use App\Filament\Resources\AppNotificationResource\Pages;
+use App\Filament\Support\CustomerIdentity;
 use App\Filament\Support\NotificationPresentation;
+use App\Models\Admin;
 use App\Models\AppNotification;
+use App\Services\DashboardService;
 use Filament\Infolists;
 use Filament\Infolists\Infolist;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Str;
 
 class AppNotificationResource extends Resource
@@ -51,9 +55,7 @@ class AppNotificationResource extends Resource
                         Infolists\Components\TextEntry::make('read_at')
                             ->dateTime()
                             ->placeholder('—'),
-                        Infolists\Components\TextEntry::make('user.name')
-                            ->label('Customer recipient')
-                            ->placeholder('—'),
+                        CustomerIdentity::entry('user.name')->label('Customer recipient'),
                         Infolists\Components\TextEntry::make('admin.name')
                             ->label('Admin recipient')
                             ->placeholder('—'),
@@ -65,9 +67,11 @@ class AppNotificationResource extends Resource
                             ->columnSpanFull(),
                         Infolists\Components\TextEntry::make('data')
                             ->label('Payload')
-                            ->formatStateUsing(fn (?array $state): string => $state === null
-                                ? '—'
-                                : json_encode($state, JSON_PRETTY_PRINT))
+                            ->state(fn (AppNotification $record): ?string => $record->data === null
+                                ? null
+                                : json_encode($record->data, JSON_PRETTY_PRINT | JSON_INVALID_UTF8_SUBSTITUTE))
+                            ->placeholder('—')
+                            ->extraAttributes(['style' => 'white-space: pre-wrap'])
                             ->columnSpanFull(),
                         Infolists\Components\TextEntry::make('created_at')
                             ->dateTime(),
@@ -79,6 +83,7 @@ class AppNotificationResource extends Resource
     {
         return $table
             ->defaultSort('created_at', 'desc')
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('user'))
             ->columns([
                 Tables\Columns\TextColumn::make('created_at')
                     ->dateTime()
@@ -90,10 +95,10 @@ class AppNotificationResource extends Resource
                     ->badge()
                     ->color(fn (NotificationType $state): string => NotificationPresentation::typeColor($state))
                     ->formatStateUsing(fn (NotificationType $state): string => Str::headline($state->value)),
-                Tables\Columns\TextColumn::make('user.name')
+                CustomerIdentity::column('user.name')
                     ->label('Customer')
-                    ->placeholder('—')
-                    ->toggleable(isToggledHiddenByDefault: true),
+                    ->searchable(['name', 'shop_name', 'area'])
+                    ->toggleable(),
                 Tables\Columns\TextColumn::make('admin.name')
                     ->label('Admin')
                     ->placeholder('—')
@@ -146,7 +151,10 @@ class AppNotificationResource extends Resource
 
     public static function getNavigationBadge(): ?string
     {
-        $count = app(\App\Services\DashboardService::class)->unreadAdminNotificationsCount();
+        $admin = auth('admin')->user();
+        $count = app(DashboardService::class)->unreadAdminNotificationsCount(
+            $admin instanceof Admin ? $admin : null,
+        );
 
         return $count > 0 ? (string) $count : null;
     }

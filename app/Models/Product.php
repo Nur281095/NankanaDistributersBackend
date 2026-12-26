@@ -25,12 +25,16 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'image',
     'regular_price',
     'sale_price',
+    'is_on_sale',
     'purchase_price',
     'stock_quantity',
     'low_stock_threshold',
     'unit',
+    'items_per_carton',
+    'pack_label',
     'status',
     'is_featured',
+    'is_new_arrival',
     'is_suggested',
     'sort_order',
 ])]
@@ -43,6 +47,23 @@ class Product extends Model
 
     protected static function booted(): void
     {
+        static::saving(function (Product $product): void {
+            if (! $product->is_on_sale) {
+                $product->sale_price = null;
+            }
+
+            if (blank($product->items_per_carton)) {
+                $product->items_per_carton = null;
+                $product->pack_label = null;
+
+                return;
+            }
+
+            if (blank($product->pack_label)) {
+                $product->pack_label = 'Carton';
+            }
+        });
+
         static::updated(function (Product $product): void {
             if (! $product->wasChanged(['stock_quantity', 'low_stock_threshold'])) {
                 return;
@@ -140,6 +161,48 @@ class Product extends Model
     }
 
     /**
+     * Products may belong to more than one merchandising collection at once.
+     * Keep these scopes independent so enabling one flag never excludes another.
+     *
+     * @param  Builder<Product>  $query
+     * @return Builder<Product>
+     */
+    public function scopeNewArrival(Builder $query): Builder
+    {
+        return $query->where('is_new_arrival', true);
+    }
+
+    /**
+     * @param  Builder<Product>  $query
+     * @return Builder<Product>
+     */
+    public function scopeOnSale(Builder $query): Builder
+    {
+        return $query
+            ->where('is_on_sale', true)
+            ->whereNotNull('sale_price')
+            ->whereColumn('sale_price', '<', 'regular_price');
+    }
+
+    /**
+     * @param  Builder<Product>  $query
+     * @return Builder<Product>
+     */
+    public function scopeFeatured(Builder $query): Builder
+    {
+        return $query->where('is_featured', true);
+    }
+
+    /**
+     * @param  Builder<Product>  $query
+     * @return Builder<Product>
+     */
+    public function scopeSuggested(Builder $query): Builder
+    {
+        return $query->where('is_suggested', true);
+    }
+
+    /**
      * @return array<string, string>
      */
     protected function casts(): array
@@ -150,8 +213,11 @@ class Product extends Model
             'purchase_price' => 'decimal:2',
             'stock_quantity' => 'integer',
             'low_stock_threshold' => 'integer',
+            'items_per_carton' => 'integer',
             'sort_order' => 'integer',
+            'is_on_sale' => 'boolean',
             'is_featured' => 'boolean',
+            'is_new_arrival' => 'boolean',
             'is_suggested' => 'boolean',
             'status' => CatalogStatus::class,
         ];

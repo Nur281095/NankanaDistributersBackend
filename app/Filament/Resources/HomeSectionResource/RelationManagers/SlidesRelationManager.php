@@ -19,12 +19,15 @@ class SlidesRelationManager extends RelationManager
 {
     protected static string $relationship = 'slides';
 
-    protected static ?string $title = 'Slides';
+    protected static ?string $title = 'Promo slides';
 
     public static function canViewForRecord(Model $ownerRecord, string $pageClass): bool
     {
         return $ownerRecord instanceof HomeSection
-            && $ownerRecord->type === HomeSectionType::Slider;
+            && in_array($ownerRecord->type, [
+                HomeSectionType::Slider,
+                HomeSectionType::PromoSlider,
+            ], true);
     }
 
     public function form(Form $form): Form
@@ -34,6 +37,7 @@ class SlidesRelationManager extends RelationManager
                 PublicImageUpload::make('image')
                     ->directory('marketing/home/slides')
                     ->required()
+                    ->helperText('Use the same image shape for every slide so the carousel stays visually consistent.')
                     ->columnSpanFull(),
                 Forms\Components\TextInput::make('title')
                     ->maxLength(255),
@@ -77,6 +81,7 @@ class SlidesRelationManager extends RelationManager
             ])
             ->headerActions([
                 Tables\Actions\CreateAction::make()
+                    ->label('Add promo slide')
                     ->using(function (array $data): HomeSliderSlide {
                         /** @var HomeSection $section */
                         $section = $this->getOwnerRecord();

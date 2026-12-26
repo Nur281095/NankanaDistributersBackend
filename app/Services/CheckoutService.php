@@ -23,6 +23,7 @@ class CheckoutService
         private readonly AddressService $addressService,
         private readonly OrderService $orderService,
         private readonly InventoryService $inventoryService,
+        private readonly OrderTotalsCalculator $orderTotalsCalculator,
     ) {}
 
     /**
@@ -81,6 +82,8 @@ class CheckoutService
                 lines: $lines,
                 subtotal: $totals['subtotal'],
                 deliveryCharges: $totals['delivery_charges'],
+                taxPercent: $totals['tax_percent'],
+                taxAmount: $totals['tax_amount'],
                 grandTotal: $totals['grand_total'],
                 paymentMethod: $paymentMethod,
                 notes: $input['notes'] ?? null,
@@ -137,6 +140,7 @@ class CheckoutService
      *     product_id: int,
      *     product_name: string,
      *     sku_code: string,
+     *     unit: string|null,
      *     quantity: int,
      *     unit_price: string,
      *     line_total: string,
@@ -164,6 +168,7 @@ class CheckoutService
      *     product_id: int,
      *     product_name: string,
      *     sku_code: string,
+     *     unit: string|null,
      *     quantity: int,
      *     unit_price: string,
      *     line_total: string,
@@ -189,14 +194,20 @@ class CheckoutService
             $quantity = (int) $item['quantity'];
             $this->catalogService->assertStockAvailable($product, $quantity);
 
-            $unitPrice = $this->catalogService->salePrice($product);
+            $pricing = app(OfferPricingService::class)->price($product);
+            $unitPrice = $pricing['unit_price'];
 
             $lines[] = [
                 'product_id' => $product->id,
                 'product_name' => $product->name,
                 'sku_code' => $product->sku_code,
+                'unit' => $product->unit,
                 'quantity' => $quantity,
                 'unit_price' => $unitPrice,
+                'original_unit_price' => $pricing['regular_price'],
+                'unit_savings' => $pricing['unit_savings'],
+                'offer_id_snapshot' => $pricing['offer_id'],
+                'offer_title_snapshot' => $pricing['offer_title'],
                 'line_total' => bcmul($unitPrice, (string) $quantity, 2),
                 'product' => $product,
             ];
@@ -210,6 +221,7 @@ class CheckoutService
      *     product_id: int,
      *     product_name: string,
      *     sku_code: string,
+     *     unit: string|null,
      *     quantity: int,
      *     unit_price: string,
      *     line_total: string,
@@ -233,14 +245,20 @@ class CheckoutService
             $product = $this->catalogService->findPurchasableProduct($item->product_id, lockForUpdate: true);
             $this->catalogService->assertStockAvailable($product, $item->quantity);
 
-            $unitPrice = $this->catalogService->salePrice($product);
+            $pricing = app(OfferPricingService::class)->price($product);
+            $unitPrice = $pricing['unit_price'];
 
             $lines[] = [
                 'product_id' => $product->id,
                 'product_name' => $product->name,
                 'sku_code' => $product->sku_code,
+                'unit' => $product->unit,
                 'quantity' => $item->quantity,
                 'unit_price' => $unitPrice,
+                'original_unit_price' => $pricing['regular_price'],
+                'unit_savings' => $pricing['unit_savings'],
+                'offer_id_snapshot' => $pricing['offer_id'],
+                'offer_title_snapshot' => $pricing['offer_title'],
                 'line_total' => bcmul($unitPrice, (string) $item->quantity, 2),
                 'product' => $product,
             ];
@@ -290,6 +308,7 @@ class CheckoutService
      *     product_id: int,
      *     product_name: string,
      *     sku_code: string,
+     *     unit: string|null,
      *     quantity: int,
      *     unit_price: string,
      *     line_total: string,
@@ -315,7 +334,9 @@ class CheckoutService
         return [
             'subtotal' => $totals['subtotal'],
             'delivery_charges' => $totals['delivery_charges'],
-            'discount_amount' => '0.00',
+            'discount_amount' => $totals['discount_amount'],
+            'tax_percent' => $totals['tax_percent'],
+            'tax_amount' => $totals['tax_amount'],
             'grand_total' => $totals['grand_total'],
             'free_delivery_applied' => $totals['free_delivery_applied'],
             'min_order_amount' => $minOrderAmount,
@@ -334,9 +355,14 @@ class CheckoutService
                 'product_id' => $line['product_id'],
                 'product_name' => $line['product_name'],
                 'sku_code' => $line['sku_code'],
+                'unit' => $line['unit'],
                 'quantity' => $line['quantity'],
                 'unit_price' => $line['unit_price'],
+                'original_unit_price' => $line['original_unit_price'],
+                'unit_savings' => $line['unit_savings'],
+                'offer_title' => $line['offer_title_snapshot'],
                 'line_total' => $line['line_total'],
+                'image' => $line['product']->image ?? null,
             ])->values()->all(),
         ];
     }
@@ -346,31 +372,17 @@ class CheckoutService
      * @return array{
      *     subtotal: string,
      *     delivery_charges: string,
+     *     discount_amount: string,
+     *     tax_percent: string,
+     *     tax_amount: string,
      *     grand_total: string,
-     *     free_delivery_applied: bool
+     *     free_delivery_applied: bool,
+     *     free_delivery_min_amount: int
      * }
      */
     private function calculateTotals(array $lines): array
     {
-        $subtotal = collect($lines)->reduce(
-            fn (string $carry, array $line): string => bcadd($carry, $line['line_total'], 2),
-            '0.00',
-        );
-
-        $freeDeliveryMin = (string) $this->settingsService->freeDeliveryMinAmount();
-        $freeDeliveryApplied = bccomp($subtotal, $freeDeliveryMin, 2) >= 0;
-        $deliveryCharges = $freeDeliveryApplied
-            ? '0.00'
-            : sprintf('%.2f', $this->settingsService->deliveryCharges());
-
-        $grandTotal = bcadd($subtotal, $deliveryCharges, 2);
-
-        return [
-            'subtotal' => $subtotal,
-            'delivery_charges' => $deliveryCharges,
-            'grand_total' => $grandTotal,
-            'free_delivery_applied' => $freeDeliveryApplied,
-        ];
+        return $this->orderTotalsCalculator->fromLineTotals($lines);
     }
 
     private function assertMinimumOrderAmount(string $subtotal): void

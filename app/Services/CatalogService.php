@@ -73,7 +73,9 @@ class CatalogService
             ->where('brand_id', $brand->id)
             ->whereHas('brand', fn ($query) => $query->active())
             ->whereHas('company', fn ($query) => $query->active())
+            ->orderBy('sort_order')
             ->orderBy('name')
+            ->orderBy('id')
             ->paginate(perPage: $perPage, page: $page);
     }
 
@@ -119,7 +121,7 @@ class CatalogService
     {
         return Product::query()
             ->active()
-            ->where('is_suggested', true)
+            ->suggested()
             ->whereHas('brand', fn ($query) => $query->active())
             ->whereHas('company', fn ($query) => $query->active())
             ->with(['brand' => fn ($query) => $query->active()])
@@ -151,7 +153,7 @@ class CatalogService
 
     public function salePrice(Product $product): string
     {
-        return (string) ($product->sale_price ?? $product->regular_price);
+        return app(OfferPricingService::class)->price($product)['unit_price'];
     }
 
     public function assertStockAvailable(Product $product, int $quantity): void

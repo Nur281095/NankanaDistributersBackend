@@ -34,7 +34,7 @@ class OrderPolicy extends AdminResourcePolicy
 
     public function delete(Admin $admin, Order $order): bool
     {
-        return false;
+        return $this->adminIsActive($admin);
     }
 
     public function cancel(User $user, Order $order): bool

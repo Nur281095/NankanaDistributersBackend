@@ -92,11 +92,11 @@ class InventoryLogResource extends Resource
                     ->color(fn (int $state): string => $state >= 0 ? 'success' : 'danger')
                     ->formatStateUsing(fn (int $state): string => $state > 0 ? "+{$state}" : (string) $state)
                     ->sortable(),
+                Tables\Columns\TextColumn::make('new_quantity')
+                    ->label('Remaining')
+                    ->sortable(),
                 Tables\Columns\TextColumn::make('old_quantity')
                     ->label('Old')
-                    ->toggleable(isToggledHiddenByDefault: true),
-                Tables\Columns\TextColumn::make('new_quantity')
-                    ->label('New')
                     ->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\TextColumn::make('admin.name')
                     ->label('Admin')
@@ -123,7 +123,14 @@ class InventoryLogResource extends Resource
             ->actions([
                 Tables\Actions\ViewAction::make(),
             ])
-            ->bulkActions([]);
+            ->bulkActions([
+                Tables\Actions\BulkActionGroup::make([
+                    Tables\Actions\DeleteBulkAction::make()
+                        ->label('Delete selected logs')
+                        ->modalHeading('Delete selected inventory logs?')
+                        ->modalDescription('This permanently removes the selected inventory-history entries. It does not change any current product stock quantities.'),
+                ]),
+            ]);
     }
 
     public static function getRelations(): array

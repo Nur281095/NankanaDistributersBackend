@@ -5,6 +5,7 @@ namespace App\Filament\Forms;
 use App\Enums\CatalogStatus;
 use App\Filament\Forms\Components\PublicImageUpload;
 use Filament\Forms;
+use Filament\Forms\Components\Component;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
 use Illuminate\Database\Eloquent\Builder;
@@ -15,7 +16,7 @@ final class ProductForm
     /**
      * Shared product fields for ProductResource and Brand → Products.
      *
-     * @return list<\Filament\Forms\Components\Component>
+     * @return list<Component>
      */
     public static function schema(bool $includeCatalogPlacement = true): array
     {
@@ -79,9 +80,20 @@ final class ProductForm
             ]);
 
         $sections[] = Forms\Components\Section::make('Pricing')
-            ->description('Purchase price is admin-only and never exposed on the customer API.')
-            ->columns(3)
+            ->description('Enable On sale to use a sale price. Purchase price is admin-only and never exposed on the customer API.')
+            ->columns(2)
             ->schema([
+                Forms\Components\Toggle::make('is_on_sale')
+                    ->label('On sale')
+                    ->default(false)
+                    ->live()
+                    ->afterStateUpdated(function (Set $set, bool $state): void {
+                        if (! $state) {
+                            $set('sale_price', null);
+                        }
+                    })
+                    ->helperText('Only enabled products appear in the On Sale section.')
+                    ->columnSpanFull(),
                 Forms\Components\TextInput::make('regular_price')
                     ->numeric()
                     ->required()
@@ -90,14 +102,19 @@ final class ProductForm
                     ->step(0.01),
                 Forms\Components\TextInput::make('sale_price')
                     ->numeric()
+                    ->required(fn (Get $get): bool => (bool) $get('is_on_sale'))
+                    ->visible(fn (Get $get): bool => (bool) $get('is_on_sale'))
                     ->prefix('PKR')
                     ->minValue(0)
-                    ->step(0.01),
+                    ->step(0.01)
+                    ->lt('regular_price')
+                    ->helperText('Must be lower than the regular price.'),
                 Forms\Components\TextInput::make('purchase_price')
                     ->numeric()
                     ->prefix('PKR')
                     ->minValue(0)
-                    ->step(0.01),
+                    ->step(0.01)
+                    ->columnSpanFull(),
             ]);
 
         $sections[] = Forms\Components\Section::make('Inventory & visibility')
@@ -121,9 +138,48 @@ final class ProductForm
                     ->required()
                     ->default(CatalogStatus::Active),
                 Forms\Components\Toggle::make('is_featured')
-                    ->default(false),
+                    ->default(false)
+                    ->helperText('Shows this product in the Featured home section.'),
+                Forms\Components\Toggle::make('is_new_arrival')
+                    ->label('New arrival')
+                    ->default(false)
+                    ->helperText('Shows this product in the New Arrivals home section.'),
                 Forms\Components\Toggle::make('is_suggested')
-                    ->default(false),
+                    ->default(false)
+                    ->helperText('Shows this product in Suggested for You on the mobile search screen.'),
+            ]);
+
+        $sections[] = Forms\Components\Section::make('Packing (carton / box)')
+            ->description('Optional shortcut for adding multiple pieces at once. Stock and orders remain in pieces.')
+            ->columns(2)
+            ->schema([
+                Forms\Components\TextInput::make('items_per_carton')
+                    ->label('Items per carton')
+                    ->integer()
+                    ->minValue(2)
+                    ->required(fn (Get $get): bool => filled($get('pack_label')))
+                    ->live(onBlur: true)
+                    ->afterStateUpdated(function (Get $get, Set $set, mixed $state): void {
+                        if (blank($state)) {
+                            $set('pack_label', null);
+
+                            return;
+                        }
+
+                        if (blank($get('pack_label'))) {
+                            $set('pack_label', 'Carton');
+                        }
+                    })
+                    ->helperText('Enter the number of pieces in one pack. For example, 2 cartons × 12 items per carton = 24 pieces in the cart. Leave empty if this product is sold only as single items.'),
+                Forms\Components\Select::make('pack_label')
+                    ->label('Pack name')
+                    ->options([
+                        'Carton' => 'Carton',
+                        'Box' => 'Box',
+                        'Case' => 'Case',
+                    ])
+                    ->required(fn (Get $get): bool => filled($get('items_per_carton')))
+                    ->visible(fn (Get $get): bool => filled($get('items_per_carton'))),
             ]);
 
         return $sections;

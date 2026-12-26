@@ -8,6 +8,7 @@ use App\Enums\ShopVerificationStatus;
 use App\Enums\UserStatus;
 use App\Exceptions\BusinessException;
 use App\Models\Cart;
+use App\Models\CustomerAddress;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\User;
@@ -65,8 +66,8 @@ class CheckoutService
         $accountType = $this->accountType($user);
         $customerRules = $this->customerRulesApply($accountType);
 
-        if ($customerRules) {
-            $this->assertDeliverable($delivery);
+        if ($this->settingsService->isDeliveryAreaEnforced()) {
+            $this->assertDeliverable($this->savedAddress($user, $input));
         }
 
         return DB::transaction(function () use ($user, $input, $paymentMethod, $delivery, $accountType, $customerRules): Order {
@@ -293,9 +294,9 @@ class CheckoutService
      */
     private function resolveDeliveryDetails(?User $user, array $input): array
     {
-        if ($user !== null && isset($input['address_id'])) {
-            $address = $this->addressService->findForUser($user, (int) $input['address_id']);
+        $address = $this->savedAddress($user, $input);
 
+        if ($address !== null) {
             return [
                 'name' => $address->name,
                 'phone' => $address->phone,
@@ -316,6 +317,14 @@ class CheckoutService
             'city' => $input['city'] ?? null,
             'area' => $input['area'] ?? null,
         ];
+    }
+
+    /** @param  array<string, mixed>  $input */
+    private function savedAddress(?User $user, array $input): ?CustomerAddress
+    {
+        return $user !== null && isset($input['address_id'])
+            ? $this->addressService->findForUser($user, (int) $input['address_id'])
+            : null;
     }
 
     /**
@@ -352,7 +361,13 @@ class CheckoutService
             $totals = $this->applyDiscount($totals, $redemption['discount'], $accountType);
         }
 
+        $enforced = $this->settingsService->isDeliveryAreaEnforced();
+        $coverage = $enforced
+            ? $this->deliveryCoverageService->orderCoverage($this->savedAddress($user, $input))
+            : ['status' => null, 'can_request' => false, 'note' => null];
+
         return [
+            'delivery_coverage' => ['enforced' => $enforced] + $coverage,
             'loyalty' => $this->loyaltyService->checkoutOptions($user, $totals['subtotal'], $totals['discount_amount']),
             'subtotal' => $totals['subtotal'],
             'delivery_charges' => $totals['delivery_charges'],
@@ -457,15 +472,11 @@ class CheckoutService
         }
     }
 
-    /**
-     * The saved pin is judged as exact (accuracy 0), so a poor GPS reading cannot
-     * skip the zone check. Pins within 50 m of a boundary are accepted.
-     *
-     * @param  array<string, mixed>  $delivery
-     */
-    private function assertDeliverable(array $delivery): void
+    private function assertDeliverable(?CustomerAddress $address): void
     {
-        if (($delivery['latitude'] ?? null) === null || ($delivery['longitude'] ?? null) === null) {
+        $status = $this->deliveryCoverageService->orderCoverage($address)['status'];
+
+        if ($status === 'location_missing') {
             throw new BusinessException(
                 'Choose a delivery address with a saved location.',
                 Response::HTTP_UNPROCESSABLE_ENTITY,
@@ -473,13 +484,7 @@ class CheckoutService
             );
         }
 
-        $coverage = $this->deliveryCoverageService->check(
-            (float) $delivery['latitude'],
-            (float) $delivery['longitude'],
-            0.0,
-        );
-
-        if (in_array($coverage['reason_code'], ['outside_zones', 'coverage_not_ready'], true)) {
+        if (! in_array($status, ['inside', 'approved'], true)) {
             throw new BusinessException(
                 'This address is outside our delivery area.',
                 Response::HTTP_UNPROCESSABLE_ENTITY,

@@ -32,6 +32,12 @@ class SettingsFormHelper
             'helper' => 'Applied when the free delivery threshold is not met. Use 0 for no delivery fee.',
             'public' => true,
         ],
+        'delivery_area_enforced' => [
+            'label' => 'Delivery area enforced',
+            'group' => 'Delivery',
+            'helper' => 'Every order needs a saved address location inside an active delivery zone, or an approved coverage request. With no active zone, only approved requests can order.',
+            'public' => true,
+        ],
         'customer_markup_percent' => [
             'label' => 'Customer markup percent',
             'group' => 'Orders',
@@ -101,7 +107,7 @@ class SettingsFormHelper
         'shop_verification_required' => [
             'label' => 'Shop verification required',
             'group' => 'Orders',
-            'helper' => 'Orders require login. Shop accounts need an approved shop; customer accounts need a saved location in a delivery zone. Guests can still browse.',
+            'helper' => 'Orders require login. Shop accounts need an approved shop. Guests can still browse.',
             'public' => true,
         ],
         'points_enabled' => [

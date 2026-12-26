@@ -46,6 +46,7 @@ class SettingsService
         'jazzcash_enabled',
         'easypaisa_enabled',
         'shop_verification_required',
+        'delivery_area_enforced',
         'support_phone',
         'support_whatsapp',
         'support_email',
@@ -210,6 +211,12 @@ class SettingsService
     public function isShopVerificationRequired(): bool
     {
         return (bool) $this->getOncePerRequest('shop_verification_required', false);
+    }
+
+    /** When on, every order needs a saved location inside the delivery area. */
+    public function isDeliveryAreaEnforced(): bool
+    {
+        return (bool) $this->getOncePerRequest('delivery_area_enforced', false);
     }
 
     /** "0.00" means no markup. Never public: it would reveal shop prices. */

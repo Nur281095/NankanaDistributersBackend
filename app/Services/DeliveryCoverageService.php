@@ -89,12 +89,45 @@ class DeliveryCoverageService
         if ($result['eligible'] === true) {
             return $result;
         }
-        $request = DeliveryCoverageRequest::query()->where('customer_address_id', $address->id)->where('location_revision', $address->location_revision)->first();
+        $request = $this->requestFor($address);
         if ($request && in_array($request->status, ['pending', 'approved', 'rejected'], true)) {
             return $this->result($request->status, $request->status === 'approved', false, 'request_'.$request->status);
         }
+        // An enforced area blocks ordering here, so the buyer must be able to ask for a review.
+        if (in_array($result['reason_code'], ['no_active_zones', 'coverage_not_ready'], true) && app(SettingsService::class)->isDeliveryAreaEnforced()) {
+            $result['can_request_coverage'] = true;
+        }
 
         return $result;
+    }
+
+    /**
+     * Whether an order may be delivered to this address. The saved pin is judged as
+     * exact (accuracy 0), so a poor GPS reading cannot skip the zone check.
+     * Pins within 50 m of a boundary count as inside.
+     *
+     * @return array{status: string, can_request: bool, note: ?string}
+     */
+    public function orderCoverage(?CustomerAddress $address): array
+    {
+        if ($address === null || $address->latitude === null || $address->longitude === null) {
+            return ['status' => 'location_missing', 'can_request' => false, 'note' => null];
+        }
+        $reason = $this->check((float) $address->latitude, (float) $address->longitude, 0.0)['reason_code'];
+        if (in_array($reason, ['matched_zone', 'gps_or_boundary_uncertain'], true)) {
+            return ['status' => 'inside', 'can_request' => false, 'note' => null];
+        }
+        $request = $this->requestFor($address);
+        if ($request && in_array($request->status, ['pending', 'approved', 'rejected'], true)) {
+            return ['status' => $request->status, 'can_request' => false, 'note' => $request->decision_note];
+        }
+
+        return ['status' => 'outside', 'can_request' => $request === null, 'note' => null];
+    }
+
+    private function requestFor(CustomerAddress $address): ?DeliveryCoverageRequest
+    {
+        return DeliveryCoverageRequest::query()->where('customer_address_id', $address->id)->where('location_revision', $address->location_revision)->first();
     }
 
     private function result(string $status, ?bool $eligible, bool $canRequest, string $reason, ?DeliveryZone $zone = null): array

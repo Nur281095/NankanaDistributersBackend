@@ -9,6 +9,7 @@ use App\Enums\NotificationType;
 use App\Enums\ShopVerificationStatus;
 use App\Exceptions\BusinessException;
 use App\Models\Admin;
+use App\Models\CustomerAddress;
 use App\Models\ShopVerification;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
@@ -114,6 +115,10 @@ class ShopVerificationService
                 ...($decision === 'approve' ? ['account_type' => AccountType::Shop] : []),
             ])->save();
 
+            if ($decision === 'approve') {
+                $this->copyLocationToDefaultAddress($verification);
+            }
+
             $this->notificationService->queueForUser(
                 $user,
                 'Shop verification',
@@ -125,6 +130,37 @@ class ShopVerificationService
             );
 
             return $verification->fresh();
+        });
+    }
+
+    /**
+     * Gives the default address the verified shop pin, never replacing a pin it already has.
+     * Returns the address that was (or with $dryRun, would be) filled.
+     */
+    public function copyLocationToDefaultAddress(ShopVerification $verification, bool $dryRun = false): ?CustomerAddress
+    {
+        return DB::transaction(function () use ($verification, $dryRun) {
+            $address = CustomerAddress::query()
+                ->where('user_id', $verification->user_id)
+                ->where('is_default', true)
+                ->lockForUpdate()
+                ->first();
+
+            if ($address === null || ($address->latitude !== null && $address->longitude !== null)) {
+                return null;
+            }
+
+            if (! $dryRun) {
+                $address->latitude = $verification->latitude;
+                $address->longitude = $verification->longitude;
+                $address->gps_accuracy_m = $verification->gps_accuracy_m;
+                $address->location_captured_at = $verification->captured_at;
+                $address->location_saved_at = now();
+                $address->location_revision++;
+                $address->save();
+            }
+
+            return $address;
         });
     }
 

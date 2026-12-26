@@ -2,12 +2,10 @@
 
 use App\Enums\PaymentMethod;
 use App\Models\CustomerAddress;
-use App\Models\DeliveryZone;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\Setting;
 use App\Models\User;
-use Database\Seeders\DeliveryZoneSeeder;
 use Database\Seeders\DemoCatalogSeeder;
 use Database\Seeders\SettingsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -33,15 +31,6 @@ function ruleSetting(string $key, string $value): void
 function ruleProduct(): Product
 {
     return Product::query()->where('sku_code', 'PEPSI-1.5L')->firstOrFail();
-}
-
-function ruleZone(): void
-{
-    test()->seed(DeliveryZoneSeeder::class);
-    DeliveryZone::query()->where('code', 'nankana-city')->update([
-        'status' => 'active', 'reviewed_at' => now(), 'geometry_version' => 1,
-        'geometry' => ['type' => 'MultiPolygon', 'coordinates' => [[[[73, 31], [73.1, 31], [73.1, 31.1], [73, 31.1], [73, 31]]]]],
-    ]);
 }
 
 /** @return array{0: array<string, string>, 1: CustomerAddress} */
@@ -77,7 +66,6 @@ it('asks guests to log in', function (): void {
 });
 
 it('lets a customer order whatever the shop application says', function (string $status): void {
-    ruleZone();
     [$headers, $address] = ruleBuyer(status: $status);
 
     $this->postJson('/api/v1/checkout/place-order', ruleInput($address), $headers)->assertCreated();
@@ -87,28 +75,6 @@ it('lets a customer order whatever the shop application says', function (string 
         ->and((float) $order->delivery_latitude)->toBe(31.05)
         ->and((float) $order->delivery_longitude)->toBe(73.05);
 })->with(['unverified', 'pending', 'rejected']);
-
-it('needs a saved location from customers', function (bool $useAddress): void {
-    [$headers, $address] = ruleBuyer(pin: null);
-
-    $this->postJson('/api/v1/checkout/place-order', ruleInput($useAddress ? $address : null), $headers)
-        ->assertUnprocessable()->assertJsonPath('code', 'location_required');
-})->with([true, false]);
-
-it('refuses a location outside the delivery zones', function (string $coverageReady): void {
-    ruleZone();
-    ruleSetting('delivery_coverage_ready', $coverageReady);
-    [$headers, $address] = ruleBuyer(pin: [31.5, 73.5]);
-
-    $this->postJson('/api/v1/checkout/place-order', ruleInput($address), $headers)
-        ->assertUnprocessable()->assertJsonPath('code', 'outside_delivery_zone');
-})->with(['0', '1']);
-
-it('allows any location without active zones', function (): void {
-    [$headers, $address] = ruleBuyer(pin: [31.5, 73.5]);
-
-    $this->postJson('/api/v1/checkout/place-order', ruleInput($address), $headers)->assertCreated();
-});
 
 it('charges customers their own delivery fee', function (): void {
     ruleSetting('delivery_charges', '50');
@@ -149,7 +115,6 @@ it('limits customer cash on delivery', function (string $limit, int $status): vo
 })->with([['0', 201], ['100', 422], ['1000', 201]]);
 
 it('keeps customer rules away from verified shops', function (): void {
-    ruleZone();
     ruleSetting('customer_min_order_amount', '5000');
     ruleSetting('customer_cod_max_amount', '1');
     [$headers] = ruleBuyer('shop', 'verified', null);

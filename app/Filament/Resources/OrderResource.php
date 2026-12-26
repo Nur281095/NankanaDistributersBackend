@@ -92,6 +92,8 @@ class OrderResource extends Resource
                             ->maxLength(100),
                         Forms\Components\TextInput::make('area')
                             ->maxLength(100),
+                        Forms\Components\DatePicker::make('expected_delivery_date')
+                            ->label('Expected delivery date'),
                         Forms\Components\TextInput::make('delivery_charges')
                             ->prefix('PKR')
                             ->numeric()
@@ -193,6 +195,10 @@ class OrderResource extends Resource
                         Infolists\Components\TextEntry::make('city')
                             ->placeholder('—'),
                         Infolists\Components\TextEntry::make('area')
+                            ->placeholder('—'),
+                        Infolists\Components\TextEntry::make('expected_delivery_date')
+                            ->label('Expected delivery date')
+                            ->date()
                             ->placeholder('—'),
                     ]),
                 Infolists\Components\Section::make('Totals')
@@ -345,6 +351,11 @@ class OrderResource extends Resource
                 Tables\Columns\TextColumn::make('items_count')
                     ->counts('items')
                     ->label('Items'),
+                Tables\Columns\TextColumn::make('expected_delivery_date')
+                    ->label('Expected delivery')
+                    ->date()
+                    ->placeholder('—')
+                    ->sortable(),
                 Tables\Columns\TextColumn::make('created_at')
                     ->dateTime()
                     ->sortable(),

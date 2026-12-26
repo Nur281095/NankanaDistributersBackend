@@ -19,6 +19,7 @@ class UserResource extends JsonResource
             'name' => $this->name,
             'email' => $this->email,
             'phone' => $this->phone,
+            'phone_verified' => $this->phone_verified_at !== null,
             'area' => $this->area,
             'shop_name' => $this->shop_name,
             'profile_photo' => $this->profile_photo_path === null ? null : basename($this->profile_photo_path),

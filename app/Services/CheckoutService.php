@@ -379,6 +379,7 @@ class CheckoutService
             'min_order_amount' => $minOrderAmount,
             'min_order_met' => bccomp($totals['subtotal'], (string) $minOrderAmount, 2) >= 0,
             'currency' => $this->settingsService->currency(),
+            'expected_delivery_date' => $this->orderService->expectedDeliveryDate(),
             'payment_method' => $paymentMethod->value,
             'delivery' => [
                 'name' => $delivery['name'],
@@ -452,6 +453,14 @@ class CheckoutService
                 'Please log in to place an order.',
                 Response::HTTP_FORBIDDEN,
                 errorCode: 'login_required',
+            );
+        }
+
+        if ($this->settingsService->isPhoneVerificationRequired() && $user->phone_verified_at === null) {
+            throw new BusinessException(
+                'Verify your phone number to place an order.',
+                Response::HTTP_FORBIDDEN,
+                errorCode: 'phone_verification_required',
             );
         }
 

@@ -50,6 +50,7 @@ class OrderResource extends JsonResource
             'can_cancel' => $canCancel,
             'cancelled_at' => $this->cancelled_at?->toIso8601String(),
             'delivered_at' => $this->delivered_at?->toIso8601String(),
+            'expected_delivery_date' => $this->expected_delivery_date?->toDateString(),
             'created_at' => $this->created_at?->toIso8601String(),
             'items' => OrderItemResource::collection($this->whenLoaded('items')),
             'items_count' => $this->whenCounted('items'),

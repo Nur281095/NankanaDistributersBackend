@@ -35,6 +35,12 @@ return [
         ],
     ],
 
+    'whatsapp' => [
+        'business_number' => env('WHATSAPP_BUSINESS_NUMBER'),
+        'verify_token' => env('WHATSAPP_VERIFY_TOKEN'),
+        'app_secret' => env('WHATSAPP_APP_SECRET'),
+    ],
+
     'fcm' => [
         'enabled' => env('FCM_ENABLED', false),
         'project_id' => env('FCM_PROJECT_ID'),

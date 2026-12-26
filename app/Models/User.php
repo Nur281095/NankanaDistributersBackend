@@ -33,6 +33,13 @@ class User extends Authenticatable
 
     protected static function booted(): void
     {
+        static::updating(function (User $user): void {
+            if ($user->isDirty('phone')) {
+                $user->phone_verified_at = null;
+                $user->phone_verified_method = null;
+            }
+        });
+
         static::deleting(function (User $user): void {
             $user->tokens()->delete();
         });
@@ -114,6 +121,7 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'offer_notifications_opted_in_at' => 'datetime',
+            'phone_verified_at' => 'datetime',
             'status' => UserStatus::class,
             'can_edit_home_layout' => 'boolean',
             'shop_verification_status' => ShopVerificationStatus::class,

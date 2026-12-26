@@ -43,6 +43,7 @@ use Illuminate\Support\Facades\DB;
     'cancellation_deadline',
     'cancelled_at',
     'delivered_at',
+    'expected_delivery_date',
 ])]
 class Order extends Model
 {
@@ -139,6 +140,7 @@ class Order extends Model
             'cancellation_deadline' => 'datetime',
             'cancelled_at' => 'datetime',
             'delivered_at' => 'datetime',
+            'expected_delivery_date' => 'date:Y-m-d',
         ];
     }
 }

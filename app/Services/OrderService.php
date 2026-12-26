@@ -22,6 +22,7 @@ use App\Models\Product;
 use App\Models\User;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
@@ -108,6 +109,18 @@ class OrderService
                 OrderStatus::Cancelled,
                 OrderStatus::OutOfStock,
             ], true);
+    }
+
+    /** Y-m-d in Pakistan: today up to and including the cutoff minute, else tomorrow. */
+    public function expectedDeliveryDate(): string
+    {
+        $local = now()->setTimezone('Asia/Karachi');
+
+        if ($local->format('H:i') > $this->settingsService->deliveryCutoffTime()) {
+            $local = $local->addDay();
+        }
+
+        return $local->toDateString();
     }
 
     public function generateOrderNumber(): string
@@ -641,6 +654,10 @@ class OrderService
                 }
             }
 
+            if (array_key_exists('expected_delivery_date', $data)) {
+                $this->correctExpectedDeliveryDate($order, $data['expected_delivery_date'], $changes);
+            }
+
             $previousGrand = bcadd((string) $order->grand_total, '0', 2);
 
             if (isset($data['delivery_charges'])) {
@@ -697,6 +714,24 @@ class OrderService
             Str::limit($old, 60),
             Str::limit($new, 60),
         );
+    }
+
+    /**
+     * Compared as plain dates: the cast attribute is not a string.
+     *
+     * @param  list<string>  $changes
+     */
+    private function correctExpectedDeliveryDate(Order $order, mixed $value, array &$changes): void
+    {
+        $new = filled($value) ? Carbon::parse($value)->toDateString() : null;
+        $old = $order->expected_delivery_date?->toDateString();
+
+        if ($new === $old) {
+            return;
+        }
+
+        $order->expected_delivery_date = $new;
+        $changes[] = sprintf('expected delivery date "%s" to "%s"', $old, $new);
     }
 
     /**
@@ -877,6 +912,7 @@ class OrderService
             'order_status' => OrderStatus::Received,
             'notes' => $notes,
             'cancellation_deadline' => now()->addMinutes($cancelLimitMinutes),
+            'expected_delivery_date' => $this->expectedDeliveryDate(),
         ]);
 
         foreach ($lines as $line) {

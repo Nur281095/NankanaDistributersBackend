@@ -26,6 +26,7 @@ class SettingsSeeder extends Seeder
         'easypaisa_enabled' => ['value' => '1', 'type' => SettingType::Boolean],
         'auto_confirm_cod' => ['value' => '0', 'type' => SettingType::Boolean],
         'shop_verification_required' => ['value' => '0', 'type' => SettingType::Boolean],
+        'phone_verification_required' => ['value' => '0', 'type' => SettingType::Boolean],
         'support_phone' => ['value' => '03001234567', 'type' => SettingType::String],
         'support_whatsapp' => ['value' => '923331777958', 'type' => SettingType::String],
         'support_email' => ['value' => 'support@nankanadistributors.com', 'type' => SettingType::String],

@@ -77,6 +77,16 @@ class EditSetting extends EditRecord
             ];
         }
 
+        if ($setting->key === 'delivery_cutoff_time') {
+            return [
+                Forms\Components\TextInput::make('value')
+                    ->label('Value')
+                    ->placeholder('16:00')
+                    ->required()
+                    ->rule('regex:'.SettingsService::TIME_PATTERN),
+            ];
+        }
+
         if (in_array($setting->key, SettingsService::POSITIVE_KEYS, true)) {
             return [
                 Forms\Components\TextInput::make('value')

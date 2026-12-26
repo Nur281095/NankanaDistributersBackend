@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\V1\AddressController;
 use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\PhoneVerificationController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('auth')->group(function (): void {
@@ -18,6 +19,8 @@ Route::prefix('auth')->group(function (): void {
         Route::get('profile', [AuthController::class, 'profile']);
         Route::get('profile/photo/{photo}', [AuthController::class, 'profilePhoto']);
         Route::match(['put', 'patch'], 'profile', [AuthController::class, 'updateProfile']);
+        Route::get('phone-verification', [PhoneVerificationController::class, 'show']);
+        Route::post('phone-verification', [PhoneVerificationController::class, 'store'])->middleware('throttle:5,1');
     });
 });
 

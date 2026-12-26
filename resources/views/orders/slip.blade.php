@@ -108,6 +108,12 @@
                             <td class="label">Date:</td>
                             <td class="value">{{ $slip['placed_at'] }}</td>
                         </tr>
+                        @if ($slip['expected_delivery_date'])
+                            <tr>
+                                <td class="label">Deliver On:</td>
+                                <td class="value">{{ $slip['expected_delivery_date'] }}</td>
+                            </tr>
+                        @endif
                         <tr>
                             <td class="label">Created By:</td>
                             <td class="value">{{ $slip['created_by'] }}</td>

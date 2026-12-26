@@ -38,6 +38,12 @@ class SettingsFormHelper
             'helper' => 'Every order needs a saved address location inside an active delivery zone, or an approved coverage request. With no active zone, only approved requests can order.',
             'public' => true,
         ],
+        'delivery_cutoff_time' => [
+            'label' => 'Same-day delivery cutoff',
+            'group' => 'Delivery',
+            'helper' => 'Pakistan time, 24-hour HH:MM. Orders placed after this time are delivered the next day.',
+            'public' => true,
+        ],
         'customer_markup_percent' => [
             'label' => 'Customer markup percent',
             'group' => 'Orders',

@@ -13,6 +13,9 @@ class SettingsService
 
     private const CACHE_TTL_SECONDS = 3600;
 
+    /** 24-hour HH:MM. */
+    public const TIME_PATTERN = '/^([01]\d|2[0-3]):[0-5]\d$/D';
+
     /**
      * Point settings that must be whole numbers above zero.
      *
@@ -46,7 +49,9 @@ class SettingsService
         'jazzcash_enabled',
         'easypaisa_enabled',
         'shop_verification_required',
+        'phone_verification_required',
         'delivery_area_enforced',
+        'delivery_cutoff_time',
         'support_phone',
         'support_whatsapp',
         'support_email',
@@ -76,6 +81,7 @@ class SettingsService
                     'customer_cod_max_amount' => $this->customerCodMaxAmount(),
                     'order_cancel_limit_minutes' => $this->orderCancelLimitMinutes(),
                     'currency' => $this->currency(),
+                    'delivery_cutoff_time' => $this->deliveryCutoffTime(),
                     default => Setting::getValue($key),
                 };
             }
@@ -109,6 +115,16 @@ class SettingsService
             if (preg_match('/^\d+(\.\d{1,2})?$/', $value) !== 1) {
                 throw ValidationException::withMessages([
                     'value' => 'Customer markup percent must be 0 or more with up to 2 decimal places.',
+                ]);
+            }
+        }
+
+        if ($setting->key === 'delivery_cutoff_time') {
+            $value = trim((string) $value);
+
+            if (preg_match(self::TIME_PATTERN, $value) !== 1) {
+                throw ValidationException::withMessages([
+                    'value' => 'Enter the time as HH:MM (24-hour), for example 16:00.',
                 ]);
             }
         }
@@ -183,6 +199,14 @@ class SettingsService
         return (int) $this->get('order_cancel_limit_minutes', 5);
     }
 
+    /** Pakistan time, HH:MM. Orders placed after it are delivered the next day. */
+    public function deliveryCutoffTime(): string
+    {
+        $raw = trim((string) $this->get('delivery_cutoff_time', '16:00'));
+
+        return preg_match(self::TIME_PATTERN, $raw) === 1 ? $raw : '16:00';
+    }
+
     public function currency(): string
     {
         return (string) $this->get('currency', 'PKR');
@@ -211,6 +235,11 @@ class SettingsService
     public function isShopVerificationRequired(): bool
     {
         return (bool) $this->getOncePerRequest('shop_verification_required', false);
+    }
+
+    public function isPhoneVerificationRequired(): bool
+    {
+        return (bool) $this->getOncePerRequest('phone_verification_required', false);
     }
 
     /** When on, every order needs a saved location inside the delivery area. */

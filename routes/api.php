@@ -14,3 +14,4 @@ require __DIR__.'/api/auth.php';
 require __DIR__.'/api/delivery_coverage.php';
 require __DIR__.'/api/shop_verification.php';
 require __DIR__.'/api/loyalty.php';
+require __DIR__.'/api/webhooks.php';

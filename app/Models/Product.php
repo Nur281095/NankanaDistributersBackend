@@ -4,9 +4,11 @@ namespace App\Models;
 
 use App\Enums\CatalogStatus;
 use App\Enums\OfferTargetType;
+use App\Enums\PriceAudience;
 use App\Models\Concerns\CleansOfferTargets;
 use App\Models\Concerns\CleansPublicMedia;
 use App\Services\LowStockAlertService;
+use App\Services\SettingsService;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -26,6 +28,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'regular_price',
     'sale_price',
     'is_on_sale',
+    'customer_price',
+    'customer_sale_price',
     'purchase_price',
     'stock_quantity',
     'low_stock_threshold',
@@ -176,12 +180,50 @@ class Product extends Model
      * @param  Builder<Product>  $query
      * @return Builder<Product>
      */
-    public function scopeOnSale(Builder $query): Builder
+    public function scopeOnSale(Builder $query, PriceAudience $audience = PriceAudience::Shop): Builder
     {
-        return $query
+        $shopOnSale = fn (Builder $products) => $products
             ->where('is_on_sale', true)
             ->whereNotNull('sale_price')
             ->whereColumn('sale_price', '<', 'regular_price');
+
+        if ($audience === PriceAudience::Shop) {
+            return $query->where($shopOnSale);
+        }
+
+        $hasMarkup = bccomp(app(SettingsService::class)->customerMarkupPercent(), '0', 2) > 0;
+
+        return $query->where(function (Builder $products) use ($shopOnSale, $hasMarkup): void {
+            // Own customer price: only its own sale price counts, and it must survive the shop price floor.
+            $products->where(function (Builder $own) use ($shopOnSale): void {
+                $own->whereNotNull('customer_price')
+                    ->whereNotNull('customer_sale_price')
+                    ->whereColumn('customer_sale_price', '<', 'customer_price')
+                    ->where(fn (Builder $floor) => $floor
+                        ->whereColumn('customer_price', '>', 'regular_price')
+                        ->orWhere($shopOnSale));
+            });
+
+            if ($hasMarkup) {
+                $products->orWhere(fn (Builder $marked) => $marked->whereNull('customer_price')->where($shopOnSale));
+            }
+        });
+    }
+
+    /**
+     * Customers only see products that have a customer price, their own or by markup.
+     *
+     * @param  Builder<Product>  $query
+     * @return Builder<Product>
+     */
+    public function scopeVisibleTo(Builder $query, PriceAudience $audience): Builder
+    {
+        if ($audience === PriceAudience::Shop
+            || bccomp(app(SettingsService::class)->customerMarkupPercent(), '0', 2) > 0) {
+            return $query;
+        }
+
+        return $query->whereNotNull($query->qualifyColumn('customer_price'));
     }
 
     /**
@@ -210,6 +252,8 @@ class Product extends Model
         return [
             'regular_price' => 'decimal:2',
             'sale_price' => 'decimal:2',
+            'customer_price' => 'decimal:2',
+            'customer_sale_price' => 'decimal:2',
             'purchase_price' => 'decimal:2',
             'stock_quantity' => 'integer',
             'low_stock_threshold' => 'integer',
@@ -221,6 +265,13 @@ class Product extends Model
             'is_suggested' => 'boolean',
             'status' => CatalogStatus::class,
         ];
+    }
+
+    public function isVisibleTo(PriceAudience $audience): bool
+    {
+        return $audience === PriceAudience::Shop
+            || $this->customer_price !== null
+            || bccomp(app(SettingsService::class)->customerMarkupPercent(), '0', 2) > 0;
     }
 
     public function isLowStock(): bool

@@ -5,7 +5,6 @@ namespace App\Filament\Resources\OrderResource\Pages;
 use App\Filament\Forms\Components\MultiDatePicker;
 use App\Filament\Resources\OrderResource;
 use Filament\Actions;
-use Filament\Forms;
 use Filament\Resources\Pages\ListRecords;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
@@ -15,6 +14,8 @@ class ListOrders extends ListRecords
 {
     protected static string $resource = OrderResource::class;
 
+    private const DATES_SESSION_KEY = 'admin.orders.selected_dates';
+
     /** @var list<string> */
     #[Url(as: 'dates', history: true)]
     public array $selectedDates = [];
@@ -23,7 +24,12 @@ class ListOrders extends ListRecords
     {
         parent::mount();
 
-        $this->selectedDates = $this->normaliseSelectedDates($this->selectedDates);
+        // A `dates` URL value wins over the dates remembered in the session.
+        $dates = request()->query('dates') === null
+            ? session(self::DATES_SESSION_KEY)
+            : $this->selectedDates;
+
+        $this->selectedDates = $this->normaliseSelectedDates($dates);
     }
 
     protected function getHeaderActions(): array
@@ -45,6 +51,7 @@ class ListOrders extends ListRecords
                 ->modalSubmitActionLabel('Apply dates')
                 ->action(function (array $data): void {
                     $this->selectedDates = $this->normaliseSelectedDates($data['dates'] ?? []);
+                    $this->rememberSelectedDates();
                     $this->resetPage();
                 }),
             Actions\Action::make('showToday')
@@ -54,6 +61,7 @@ class ListOrders extends ListRecords
                 ->visible(fn (): bool => $this->selectedDates !== [now('Asia/Karachi')->toDateString()])
                 ->action(function (): void {
                     $this->selectedDates = [now('Asia/Karachi')->toDateString()];
+                    $this->rememberSelectedDates();
                     $this->resetPage();
                 }),
         ];
@@ -89,13 +97,26 @@ class ListOrders extends ListRecords
             });
     }
 
+    /**
+     * Today is never stored, so that a new day shows that day.
+     */
+    private function rememberSelectedDates(): void
+    {
+        if ($this->selectedDates === [now('Asia/Karachi')->toDateString()]) {
+            session()->forget(self::DATES_SESSION_KEY);
+
+            return;
+        }
+
+        session()->put(self::DATES_SESSION_KEY, $this->selectedDates);
+    }
+
     private function dateObject(string $date): Carbon
     {
         return Carbon::createFromFormat('!Y-m-d', $date, 'Asia/Karachi');
     }
 
     /**
-     * @param  mixed  $dates
      * @return list<string>
      */
     private function normaliseSelectedDates(mixed $dates): array

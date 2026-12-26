@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\CatalogStatus;
 use App\Enums\DiscountType;
+use App\Enums\PriceAudience;
 use App\Models\Concerns\CleansPublicMedia;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Scope;
@@ -21,11 +22,15 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'start_date',
     'end_date',
     'status',
+    'audience',
 ])]
 class Offer extends Model
 {
     use CleansPublicMedia;
     use SoftDeletes;
+
+    /** @var array<string, mixed> */
+    protected $attributes = ['audience' => 'both'];
 
     /**
      * @return list<string>
@@ -49,6 +54,17 @@ class Offer extends Model
         $query->where('status', CatalogStatus::Active)
             ->whereDate('start_date', '<=', $date)
             ->whereDate('end_date', '>=', $date);
+    }
+
+    #[Scope]
+    protected function visibleTo(Builder $query, PriceAudience $audience): void
+    {
+        $query->whereIn('audience', ['both', $audience->value]);
+    }
+
+    public function isVisibleTo(PriceAudience $audience): bool
+    {
+        return in_array($this->audience, ['both', $audience->value], true);
     }
 
     /**

@@ -82,6 +82,9 @@ class CheckoutSummaryRequest extends FormRequest
         return [
             'payment_method' => ['required', Rule::enum(PaymentMethod::class)],
             'notes' => ['nullable', 'string', 'max:500'],
+            'redeem_type' => ['nullable', Rule::in(['none', 'discount', 'gift'])],
+            'redeem_points' => ['nullable', 'required_if:redeem_type,discount', 'integer', 'min:1'],
+            'reward_id' => ['nullable', 'required_if:redeem_type,gift', 'integer'],
         ];
     }
 

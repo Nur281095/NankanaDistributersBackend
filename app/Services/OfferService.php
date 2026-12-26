@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\CatalogStatus;
 use App\Enums\DiscountType;
 use App\Enums\OfferTargetType;
+use App\Enums\PriceAudience;
 use App\Enums\UserStatus;
 use App\Exceptions\BusinessException;
 use App\Jobs\AnnounceOfferJob;
@@ -73,14 +74,16 @@ class OfferService
 
     public function findAvailableOffer(int $id): Offer
     {
-        return Offer::query()->activeOn(now(self::TIMEZONE)->toDateString())->find($id)
+        return Offer::query()->activeOn(now(self::TIMEZONE)->toDateString())
+            ->visibleTo(app(PriceAudienceResolver::class)->resolve())->find($id)
             ?? throw new BusinessException('This offer is no longer available.', Response::HTTP_NOT_FOUND);
     }
 
     /** @return Builder<Product> */
-    public function eligibleProducts(Offer $offer): Builder
+    public function eligibleProducts(Offer $offer, ?PriceAudience $audience = null): Builder
     {
         $query = Product::query()->active()
+            ->visibleTo($audience ?? app(PriceAudienceResolver::class)->resolve())
             ->whereHas('brand', fn ($brand) => $brand->active())
             ->whereHas('company', fn ($company) => $company->active());
 
@@ -99,9 +102,14 @@ class OfferService
     {
         $offer = Offer::query()->activeOn(now(self::TIMEZONE)->toDateString())->find($offerId);
 
-        return $offer?->announcement_started_at !== null
-            && User::query()->whereKey($userId)->where('status', UserStatus::Active)
-                ->where('offer_notifications_opted_in_at', '<=', $offer->announcement_started_at)->exists();
+        if ($offer?->announcement_started_at === null) {
+            return false;
+        }
+
+        $user = User::query()->whereKey($userId)->where('status', UserStatus::Active)
+            ->where('offer_notifications_opted_in_at', '<=', $offer->announcement_started_at)->first();
+
+        return $user !== null && $offer->isVisibleTo(app(PriceAudienceResolver::class)->resolve($user));
     }
 
     public function queueAnnouncementIfActive(Offer $offer): void

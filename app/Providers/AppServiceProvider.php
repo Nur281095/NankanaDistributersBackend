@@ -19,6 +19,7 @@ use App\Models\OfferTarget;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Models\Product;
+use App\Models\Reward;
 use App\Models\Setting;
 use App\Models\User;
 use App\Policies\AppNotificationPolicy;
@@ -38,6 +39,7 @@ use App\Policies\OfferTargetPolicy;
 use App\Policies\OrderPolicy;
 use App\Policies\PaymentPolicy;
 use App\Policies\ProductPolicy;
+use App\Policies\RewardPolicy;
 use App\Policies\SettingPolicy;
 use App\Policies\UserPolicy;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -83,6 +85,7 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(HomeSection::class, HomeSectionPolicy::class);
         Gate::policy(HomeSliderSlide::class, HomeSliderSlidePolicy::class);
         Gate::policy(HomeBanner::class, HomeBannerPolicy::class);
+        Gate::policy(Reward::class, RewardPolicy::class);
 
         Route::bind('company', function (string $value): Company {
             return Company::query()

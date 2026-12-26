@@ -179,12 +179,14 @@ class MinimalSampleSeeder extends Seeder
             'description' => 'Sample product for SQL export.',
             'regular_price' => 1000.00,
             'sale_price' => 900.00,
+            'is_on_sale' => true,
             'purchase_price' => 700.00,
             'stock_quantity' => 50,
             'low_stock_threshold' => 5,
             'unit' => '1pc',
             'status' => CatalogStatus::Active,
             'is_featured' => true,
+            'is_new_arrival' => true,
             'is_suggested' => false,
         ]);
 
@@ -317,7 +319,7 @@ class MinimalSampleSeeder extends Seeder
 
         Setting::query()->create([
             'key' => 'business_name',
-            'value' => 'Nankana Distributors',
+            'value' => 'Al Basit Traders',
             'type' => SettingType::String,
         ]);
     }

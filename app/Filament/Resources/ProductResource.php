@@ -57,8 +57,10 @@ class ProductResource extends Resource
                         Infolists\Components\TextEntry::make('description')
                             ->placeholder('—')
                             ->columnSpanFull(),
-                        Infolists\Components\TextEntry::make('regular_price')->money('PKR'),
-                        Infolists\Components\TextEntry::make('sale_price')->money('PKR')->placeholder('—'),
+                        Infolists\Components\TextEntry::make('regular_price')->label('Shop price')->money('PKR'),
+                        Infolists\Components\TextEntry::make('sale_price')->label('Shop sale price')->money('PKR')->placeholder('—'),
+                        Infolists\Components\TextEntry::make('customer_price')->money('PKR')->placeholder('—'),
+                        Infolists\Components\TextEntry::make('customer_sale_price')->money('PKR')->placeholder('—'),
                         Infolists\Components\IconEntry::make('is_on_sale')
                             ->label('On sale')
                             ->boolean(),
@@ -116,6 +118,15 @@ class ProductResource extends Resource
                 Tables\Columns\TextColumn::make('regular_price')
                     ->money('PKR')
                     ->toggleable(isToggledHiddenByDefault: true),
+                Tables\Columns\TextColumn::make('customer_price')
+                    ->label('Customer price')
+                    ->money('PKR')
+                    ->state(fn (Product $record): string|float|null => $record->customer_price !== null
+                        ? max((float) $record->customer_price, (float) $record->regular_price)
+                        : ProductForm::markupPrice($record->regular_price))
+                    ->description(fn (Product $record): ?string => $record->customer_price === null
+                        && ProductForm::markupPrice($record->regular_price) !== null ? 'From markup' : null)
+                    ->placeholder('Hidden'),
                 Tables\Columns\TextColumn::make('purchase_price')
                     ->money('PKR')
                     ->toggleable(isToggledHiddenByDefault: true),

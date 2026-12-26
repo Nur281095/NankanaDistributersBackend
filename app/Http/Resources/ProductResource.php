@@ -26,7 +26,7 @@ class ProductResource extends JsonResource
             'sku_code' => $this->sku_code,
             'sort_order' => $this->sort_order,
             'image' => $this->image,
-            'regular_price' => $this->regular_price,
+            'regular_price' => $pricing['regular_price'],
             'sale_price' => bccomp($pricing['unit_savings'], '0', 2) > 0 ? $pricing['unit_price'] : null,
             'is_on_sale' => bccomp($pricing['unit_savings'], '0', 2) > 0,
             'unit_savings' => $pricing['unit_savings'],

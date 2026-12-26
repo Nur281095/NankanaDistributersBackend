@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Enums\RedemptionStatus;
+use App\Enums\RedemptionType;
 use App\Models\Admin;
 use App\Models\Order;
 use App\Models\OrderItem;
@@ -39,6 +41,7 @@ class OrderSlipBuilder
      *     filename: string,
      *     order_number: string,
      *     placed_at: string,
+     *     expected_delivery_date: string|null,
      *     created_by: string,
      *     customer_name: string,
      *     customer_phone: string,
@@ -56,6 +59,8 @@ class OrderSlipBuilder
      *     total_items: int,
      *     subtotal: string,
      *     discount_amount: string,
+     *     discount_points: int,
+     *     gift: array{name: string, points: int}|null,
      *     delivery_charges: string|null,
      *     tax_percent: string,
      *     grand_total: string,
@@ -76,6 +81,10 @@ class OrderSlipBuilder
             $notice = 'Some items on this order will not be supplied.';
         }
 
+        $redemption = $order->redemptions()
+            ->where('status', '!=', RedemptionStatus::Returned)
+            ->first();
+
         $delivery = (float) $order->delivery_charges;
         $refundDue = (float) $order->refund_due;
 
@@ -86,6 +95,7 @@ class OrderSlipBuilder
             'filename' => $this->filename($order),
             'order_number' => $order->order_number,
             'placed_at' => $this->placedAt($order->created_at),
+            'expected_delivery_date' => $order->expected_delivery_date?->format('d-m-Y'),
             'created_by' => filled($admin?->name) ? $admin->name : '-',
             'customer_name' => $order->customer_name,
             'customer_phone' => $this->phone($order->customer_phone),
@@ -108,6 +118,10 @@ class OrderSlipBuilder
                 ->sum('quantity'),
             'subtotal' => $this->amount($order->subtotal),
             'discount_amount' => $this->amount($order->discount_amount),
+            'discount_points' => $redemption?->type === RedemptionType::Discount ? $redemption->points : 0,
+            'gift' => $redemption?->type === RedemptionType::Gift
+                ? ['name' => (string) $redemption->reward_name, 'points' => $redemption->points]
+                : null,
             'delivery_charges' => $delivery > 0 ? $this->amount($delivery) : null,
             'tax_percent' => $this->taxPercent($order->tax_percent),
             'grand_total' => $this->amount($order->grand_total),

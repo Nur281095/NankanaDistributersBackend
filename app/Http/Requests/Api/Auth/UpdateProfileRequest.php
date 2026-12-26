@@ -15,6 +15,13 @@ class UpdateProfileRequest extends FormRequest
         return true;
     }
 
+    protected function prepareForValidation(): void
+    {
+        if ($this->has('phone')) {
+            $this->merge(['phone' => PakistanPhoneNumber::normalize($this->input('phone'))]);
+        }
+    }
+
     /**
      * @return array<string, mixed>
      */

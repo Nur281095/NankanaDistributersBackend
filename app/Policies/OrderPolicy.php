@@ -2,6 +2,7 @@
 
 namespace App\Policies;
 
+use App\Enums\AdminRole;
 use App\Models\Admin;
 use App\Models\Order;
 use App\Models\User;
@@ -30,6 +31,13 @@ class OrderPolicy extends AdminResourcePolicy
     public function update(Admin $admin, Order $order): bool
     {
         return $this->adminIsActive($admin);
+    }
+
+    /** Correcting order details is limited to admins and managers. */
+    public function correct(Admin $admin, Order $order): bool
+    {
+        return $this->adminIsActive($admin)
+            && in_array($admin->role, [AdminRole::Admin, AdminRole::Manager], true);
     }
 
     public function delete(Admin $admin, Order $order): bool

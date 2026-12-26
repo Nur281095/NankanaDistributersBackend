@@ -64,6 +64,40 @@ class EditSetting extends EditRecord
             ];
         }
 
+        if ($setting->key === 'customer_markup_percent') {
+            return [
+                Forms\Components\TextInput::make('value')
+                    ->label('Value')
+                    ->numeric()
+                    ->minValue(0)
+                    ->maxValue(500)
+                    ->step(0.01)
+                    ->required()
+                    ->rule('regex:/^\d+(\.\d{1,2})?$/'),
+            ];
+        }
+
+        if ($setting->key === 'delivery_cutoff_time') {
+            return [
+                Forms\Components\TextInput::make('value')
+                    ->label('Value')
+                    ->placeholder('16:00')
+                    ->required()
+                    ->rule('regex:'.SettingsService::TIME_PATTERN),
+            ];
+        }
+
+        if (in_array($setting->key, SettingsService::POSITIVE_KEYS, true)) {
+            return [
+                Forms\Components\TextInput::make('value')
+                    ->label('Value')
+                    ->integer()
+                    ->minValue(1)
+                    ->maxValue(9999999)
+                    ->required(),
+            ];
+        }
+
         return match ($setting->type) {
             SettingType::Boolean => [
                 Forms\Components\Toggle::make('value')

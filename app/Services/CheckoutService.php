@@ -2,10 +2,13 @@
 
 namespace App\Services;
 
+use App\Enums\AccountType;
 use App\Enums\PaymentMethod;
+use App\Enums\ShopVerificationStatus;
 use App\Enums\UserStatus;
 use App\Exceptions\BusinessException;
 use App\Models\Cart;
+use App\Models\CustomerAddress;
 use App\Models\GuestCustomer;
 use App\Models\Order;
 use App\Models\Product;
@@ -24,6 +27,8 @@ class CheckoutService
         private readonly OrderService $orderService,
         private readonly InventoryService $inventoryService,
         private readonly OrderTotalsCalculator $orderTotalsCalculator,
+        private readonly DeliveryCoverageService $deliveryCoverageService,
+        private readonly LoyaltyService $loyaltyService,
     ) {}
 
     /**
@@ -42,6 +47,9 @@ class CheckoutService
             lines: $lines,
             delivery: $delivery,
             paymentMethod: $paymentMethod,
+            accountType: $this->accountType($user),
+            user: $user,
+            input: $input,
         );
     }
 
@@ -50,29 +58,46 @@ class CheckoutService
      */
     public function placeOrder(?User $user, array $input): Order
     {
+        $this->assertMayOrder($user);
+
         $paymentMethod = PaymentMethod::from($input['payment_method']);
         $this->assertPaymentMethodAllowed($paymentMethod);
 
         $delivery = $this->resolveDeliveryDetails($user, $input);
+        $accountType = $this->accountType($user);
+        $customerRules = $this->customerRulesApply($accountType);
 
-        return DB::transaction(function () use ($user, $input, $paymentMethod, $delivery): Order {
+        // A guest has no saved address to check.
+        if ($user !== null && $this->settingsService->isDeliveryAreaEnforced()) {
+            $this->assertDeliverable($this->savedAddress($user, $input));
+        }
+
+        return DB::transaction(function () use ($user, $input, $paymentMethod, $delivery, $accountType, $customerRules): Order {
             $lines = $this->resolveCheckoutLines($user, $input, lockProducts: true);
-            $totals = $this->calculateTotals($lines);
+            $totals = $this->calculateTotals($lines, $accountType);
 
-            $this->assertMinimumOrderAmount($totals['subtotal']);
+            $this->assertMinimumOrderAmount($totals['subtotal'], $accountType);
+
+            $redemption = $this->loyaltyService->quote($user, $totals['subtotal'], $input, lock: true);
+
+            if ($redemption !== null) {
+                $totals = $this->applyDiscount($totals, $redemption['discount'], $accountType);
+            }
+
+            if ($customerRules && $paymentMethod === PaymentMethod::Cod) {
+                $this->assertWithinCodLimit($totals['grand_total']);
+            }
 
             $guestCustomerId = null;
 
             if ($user === null) {
-                $guestCustomer = GuestCustomer::query()->create([
+                $guestCustomerId = GuestCustomer::query()->create([
                     'name' => $delivery['name'],
                     'phone' => $delivery['phone'],
                     'email' => $delivery['email'] ?? null,
                     'address' => $delivery['address'],
                     'city' => $delivery['city'] ?? null,
-                ]);
-
-                $guestCustomerId = $guestCustomer->id;
+                ])->id;
             }
 
             $order = $this->orderService->createOrder(
@@ -87,6 +112,7 @@ class CheckoutService
                 grandTotal: $totals['grand_total'],
                 paymentMethod: $paymentMethod,
                 notes: $input['notes'] ?? null,
+                discountAmount: $totals['discount_amount'],
             );
 
             foreach ($lines as $line) {
@@ -97,6 +123,10 @@ class CheckoutService
                     quantity: $line['quantity'],
                     orderId: $order->id,
                 );
+            }
+
+            if ($redemption !== null) {
+                $this->loyaltyService->redeem($order, $redemption);
             }
 
             if ($user !== null) {
@@ -153,10 +183,10 @@ class CheckoutService
             $cart = $this->cartService->getOrCreateCart($user);
 
             if ($lockProducts) {
-                return $this->lockedCheckoutLinesFromCart($cart);
+                return $this->lockedCheckoutLinesFromCart($cart, $user);
             }
 
-            return $this->cartService->checkoutLinesFromCart($cart);
+            return $this->cartService->checkoutLinesFromCart($cart, $user);
         }
 
         return $this->checkoutLinesFromGuestItems($input['items'] ?? [], $lockProducts);
@@ -194,7 +224,7 @@ class CheckoutService
             $quantity = (int) $item['quantity'];
             $this->catalogService->assertStockAvailable($product, $quantity);
 
-            $pricing = app(OfferPricingService::class)->price($product);
+            $pricing = app(OfferPricingService::class)->price($product, $this->catalogService->audience());
             $unitPrice = $pricing['unit_price'];
 
             $lines[] = [
@@ -228,9 +258,9 @@ class CheckoutService
      *     product: Product
      * }>
      */
-    private function lockedCheckoutLinesFromCart(Cart $cart): array
+    private function lockedCheckoutLinesFromCart(Cart $cart, User $user): array
     {
-        $cart = $cart->load('items');
+        $cart = $this->cartService->withoutHiddenItems($cart->load('items'), $user);
 
         if ($cart->items->isEmpty()) {
             throw new BusinessException(
@@ -242,10 +272,10 @@ class CheckoutService
         $lines = [];
 
         foreach ($cart->items as $item) {
-            $product = $this->catalogService->findPurchasableProduct($item->product_id, lockForUpdate: true);
+            $product = $this->catalogService->findPurchasableProduct($item->product_id, lockForUpdate: true, user: $user);
             $this->catalogService->assertStockAvailable($product, $item->quantity);
 
-            $pricing = app(OfferPricingService::class)->price($product);
+            $pricing = app(OfferPricingService::class)->price($product, $this->catalogService->audience($user));
             $unitPrice = $pricing['unit_price'];
 
             $lines[] = [
@@ -280,9 +310,9 @@ class CheckoutService
      */
     private function resolveDeliveryDetails(?User $user, array $input): array
     {
-        if ($user !== null && isset($input['address_id'])) {
-            $address = $this->addressService->findForUser($user, (int) $input['address_id']);
+        $address = $this->savedAddress($user, $input);
 
+        if ($address !== null) {
             return [
                 'name' => $address->name,
                 'phone' => $address->phone,
@@ -290,6 +320,8 @@ class CheckoutService
                 'address' => $address->address,
                 'city' => $address->city,
                 'area' => $address->area,
+                'latitude' => $address->latitude,
+                'longitude' => $address->longitude,
             ];
         }
 
@@ -301,6 +333,14 @@ class CheckoutService
             'city' => $input['city'] ?? null,
             'area' => $input['area'] ?? null,
         ];
+    }
+
+    /** @param  array<string, mixed>  $input */
+    private function savedAddress(?User $user, array $input): ?CustomerAddress
+    {
+        return $user !== null && isset($input['address_id'])
+            ? $this->addressService->findForUser($user, (int) $input['address_id'])
+            : null;
     }
 
     /**
@@ -324,14 +364,28 @@ class CheckoutService
      * }  $delivery
      * @return array<string, mixed>
      */
-    private function composeSummaryPayload(array $lines, array $delivery, PaymentMethod $paymentMethod): array
+    private function composeSummaryPayload(array $lines, array $delivery, PaymentMethod $paymentMethod, AccountType $accountType, ?User $user, array $input): array
     {
-        $totals = $this->calculateTotals($lines);
-        $minOrderAmount = $this->settingsService->minOrderAmount();
+        $totals = $this->calculateTotals($lines, $accountType);
+        $minOrderAmount = $this->minOrderAmount($accountType);
 
-        $this->assertMinimumOrderAmount($totals['subtotal']);
+        $this->assertMinimumOrderAmount($totals['subtotal'], $accountType);
+
+        $redemption = $this->loyaltyService->quote($user, $totals['subtotal'], $input);
+
+        if ($redemption !== null) {
+            $totals = $this->applyDiscount($totals, $redemption['discount'], $accountType);
+        }
+
+        $enforced = $this->settingsService->isDeliveryAreaEnforced()
+            && ($user !== null || $this->settingsService->isGuestOrderingBlocked());
+        $coverage = $enforced
+            ? $this->deliveryCoverageService->orderCoverage($this->savedAddress($user, $input))
+            : ['status' => null, 'can_request' => false, 'note' => null];
 
         return [
+            'delivery_coverage' => ['enforced' => $enforced] + $coverage,
+            'loyalty' => $this->loyaltyService->checkoutOptions($user, $totals['subtotal'], $totals['discount_amount']),
             'subtotal' => $totals['subtotal'],
             'delivery_charges' => $totals['delivery_charges'],
             'discount_amount' => $totals['discount_amount'],
@@ -342,6 +396,7 @@ class CheckoutService
             'min_order_amount' => $minOrderAmount,
             'min_order_met' => bccomp($totals['subtotal'], (string) $minOrderAmount, 2) >= 0,
             'currency' => $this->settingsService->currency(),
+            'expected_delivery_date' => $this->orderService->expectedDeliveryDate(),
             'payment_method' => $paymentMethod->value,
             'delivery' => [
                 'name' => $delivery['name'],
@@ -380,14 +435,117 @@ class CheckoutService
      *     free_delivery_min_amount: int
      * }
      */
-    private function calculateTotals(array $lines): array
+    private function calculateTotals(array $lines, AccountType $accountType): array
     {
-        return $this->orderTotalsCalculator->fromLineTotals($lines);
+        return $this->orderTotalsCalculator->fromLineTotals($lines, $accountType);
     }
 
-    private function assertMinimumOrderAmount(string $subtotal): void
+    /**
+     * Delivery and the minimum order still follow the subtotal before discount.
+     *
+     * @param  array<string, mixed>  $totals
+     * @return array<string, mixed>
+     */
+    private function applyDiscount(array $totals, string $discount, AccountType $accountType): array
     {
-        $minOrderAmount = (string) $this->settingsService->minOrderAmount();
+        return $this->orderTotalsCalculator->fromSubtotal($totals['subtotal'], $discount, $accountType);
+    }
+
+    /** Guests and accounts without a type count as shop. */
+    private function accountType(?User $user): AccountType
+    {
+        return $user?->account_type ?? AccountType::Shop;
+    }
+
+    private function customerRulesApply(AccountType $accountType): bool
+    {
+        return $accountType === AccountType::Customer
+            && $this->settingsService->isShopVerificationRequired();
+    }
+
+    private function assertMayOrder(?User $user): void
+    {
+        if ($user === null) {
+            if (! $this->settingsService->isGuestOrderingBlocked()) {
+                return;
+            }
+
+            throw new BusinessException(
+                'Please log in to place an order.',
+                Response::HTTP_FORBIDDEN,
+                errorCode: 'login_required',
+            );
+        }
+
+        if ($this->settingsService->isPhoneVerificationRequired() && $user->phone_verified_at === null) {
+            throw new BusinessException(
+                'Verify your phone number to place an order.',
+                Response::HTTP_FORBIDDEN,
+                errorCode: 'phone_verification_required',
+            );
+        }
+
+        if (! $this->settingsService->isShopVerificationRequired()) {
+            return;
+        }
+
+        if ($this->accountType($user) === AccountType::Customer) {
+            return;
+        }
+
+        if ($user->shop_verification_status !== ShopVerificationStatus::Verified) {
+            throw new BusinessException(
+                'Shop verification is required to place an order.',
+                Response::HTTP_FORBIDDEN,
+                errorCode: 'shop_verification_required',
+            );
+        }
+    }
+
+    private function assertDeliverable(?CustomerAddress $address): void
+    {
+        $status = $this->deliveryCoverageService->orderCoverage($address)['status'];
+
+        if ($status === 'location_missing') {
+            throw new BusinessException(
+                'Choose a delivery address with a saved location.',
+                Response::HTTP_UNPROCESSABLE_ENTITY,
+                errorCode: 'location_required',
+            );
+        }
+
+        if (! in_array($status, ['inside', 'approved'], true)) {
+            throw new BusinessException(
+                'This address is outside our delivery area.',
+                Response::HTTP_UNPROCESSABLE_ENTITY,
+                errorCode: 'outside_delivery_zone',
+            );
+        }
+    }
+
+    private function assertWithinCodLimit(string $grandTotal): void
+    {
+        $limit = $this->settingsService->customerCodMaxAmount();
+
+        if ($limit > 0 && bccomp($grandTotal, (string) $limit, 2) > 0) {
+            throw new BusinessException(
+                "Cash on delivery is limited to {$limit} PKR.",
+                Response::HTTP_UNPROCESSABLE_ENTITY,
+                errorCode: 'cod_limit_exceeded',
+            );
+        }
+    }
+
+    private function minOrderAmount(AccountType $accountType): int
+    {
+        return $this->customerRulesApply($accountType)
+            ? $this->settingsService->customerMinOrderAmount()
+            : $this->settingsService->minOrderAmount();
+    }
+
+    private function assertMinimumOrderAmount(string $subtotal, AccountType $accountType): void
+    {
+        $minOrderAmount = (string) $this->minOrderAmount($accountType);
 
         if (bccomp($subtotal, $minOrderAmount, 2) < 0) {
             throw new BusinessException(

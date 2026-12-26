@@ -6,6 +6,7 @@ use App\Filament\Pages\Auth\ChangePassword;
 use App\Filament\Pages\Dashboard;
 use App\Http\Controllers\Admin\CustomerPhotoController;
 use App\Http\Controllers\Admin\OrderSlipController;
+use App\Http\Controllers\Admin\ShopVerificationPhotoController;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -40,6 +41,8 @@ class AdminPanelProvider extends PanelProvider
             ->authenticatedRoutes(function (): void {
                 Route::get('/customers/{user}/photo/{photo}', CustomerPhotoController::class)
                     ->name('customers.photo');
+                Route::get('/shop-verifications/{shopVerification}/photo', ShopVerificationPhotoController::class)
+                    ->name('shop-verifications.photo');
                 Route::get('/orders/{order}/print', [OrderSlipController::class, 'print'])
                     ->name('orders.slip.print');
                 Route::get('/orders/{order}/download', [OrderSlipController::class, 'download'])
@@ -51,6 +54,7 @@ class AdminPanelProvider extends PanelProvider
             ->navigationGroups([
                 'Catalog',
                 'Operations',
+                'Delivery Management',
                 'Customers',
                 'Marketing',
                 'System',

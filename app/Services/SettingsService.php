@@ -13,6 +13,22 @@ class SettingsService
 
     private const CACHE_TTL_SECONDS = 3600;
 
+    /** 24-hour HH:MM. */
+    public const TIME_PATTERN = '/^([01]\d|2[0-3]):[0-5]\d$/D';
+
+    /**
+     * Point settings that must be whole numbers above zero.
+     *
+     * @var list<string>
+     */
+    public const POSITIVE_KEYS = [
+        'points_rupees_per_point',
+        'points_redeem_value',
+        'points_min_redeem',
+        'points_first_order_bonus',
+        'points_bonus_min_order',
+    ];
+
     /**
      * Keys safe to expose via the public settings API.
      *
@@ -25,10 +41,18 @@ class SettingsService
         'delivery_charges',
         'tax_percent',
         'min_order_amount',
+        'customer_min_order_amount',
+        'customer_delivery_charges',
+        'customer_cod_max_amount',
         'order_cancel_limit_minutes',
         'cod_enabled',
         'jazzcash_enabled',
         'easypaisa_enabled',
+        'shop_verification_required',
+        'phone_verification_required',
+        'block_guest_orders',
+        'delivery_area_enforced',
+        'delivery_cutoff_time',
         'support_phone',
         'support_whatsapp',
         'support_email',
@@ -53,8 +77,12 @@ class SettingsService
                     'delivery_charges' => $this->deliveryCharges(),
                     'tax_percent' => (float) $this->taxPercent(),
                     'min_order_amount' => $this->minOrderAmount(),
+                    'customer_min_order_amount' => $this->customerMinOrderAmount(),
+                    'customer_delivery_charges' => $this->customerDeliveryCharges(),
+                    'customer_cod_max_amount' => $this->customerCodMaxAmount(),
                     'order_cancel_limit_minutes' => $this->orderCancelLimitMinutes(),
                     'currency' => $this->currency(),
+                    'delivery_cutoff_time' => $this->deliveryCutoffTime(),
                     default => Setting::getValue($key),
                 };
             }
@@ -80,6 +108,33 @@ class SettingsService
     {
         if ($setting->key === 'tax_percent') {
             $value = $this->normalizeTaxPercent($value, strict: true);
+        }
+
+        if ($setting->key === 'customer_markup_percent') {
+            $value = trim((string) $value);
+
+            if (preg_match('/^\d+(\.\d{1,2})?$/', $value) !== 1) {
+                throw ValidationException::withMessages([
+                    'value' => 'Customer markup percent must be 0 or more with up to 2 decimal places.',
+                ]);
+            }
+        }
+
+        if ($setting->key === 'delivery_cutoff_time') {
+            $value = trim((string) $value);
+
+            if (preg_match(self::TIME_PATTERN, $value) !== 1) {
+                throw ValidationException::withMessages([
+                    'value' => 'Enter the time as HH:MM (24-hour), for example 16:00.',
+                ]);
+            }
+        }
+
+        if (in_array($setting->key, self::POSITIVE_KEYS, true)
+            && preg_match('/^[1-9]\d{0,6}$/', trim((string) $value)) !== 1) {
+            throw ValidationException::withMessages([
+                'value' => 'Enter a whole number from 1 to 9999999.',
+            ]);
         }
 
         $setting->update([
@@ -124,9 +179,33 @@ class SettingsService
         return (int) $this->get('min_order_amount', 0);
     }
 
+    public function customerMinOrderAmount(): int
+    {
+        return (int) $this->get('customer_min_order_amount', 0);
+    }
+
+    public function customerDeliveryCharges(): int
+    {
+        return (int) $this->get('customer_delivery_charges', 0);
+    }
+
+    /** 0 = no limit. */
+    public function customerCodMaxAmount(): int
+    {
+        return (int) $this->get('customer_cod_max_amount', 0);
+    }
+
     public function orderCancelLimitMinutes(): int
     {
         return (int) $this->get('order_cancel_limit_minutes', 5);
+    }
+
+    /** Pakistan time, HH:MM. Orders placed after it are delivered the next day. */
+    public function deliveryCutoffTime(): string
+    {
+        $raw = trim((string) $this->get('delivery_cutoff_time', '16:00'));
+
+        return preg_match(self::TIME_PATTERN, $raw) === 1 ? $raw : '16:00';
     }
 
     public function currency(): string
@@ -152,6 +231,83 @@ class SettingsService
     public function isEasypaisaEnabled(): bool
     {
         return (bool) $this->get('easypaisa_enabled', false);
+    }
+
+    public function isShopVerificationRequired(): bool
+    {
+        return (bool) $this->getOncePerRequest('shop_verification_required', false);
+    }
+
+    public function isPhoneVerificationRequired(): bool
+    {
+        return (bool) $this->getOncePerRequest('phone_verification_required', false);
+    }
+
+    public function isGuestOrderingBlocked(): bool
+    {
+        return (bool) $this->getOncePerRequest('block_guest_orders', false);
+    }
+
+    /** When on, every order needs a saved location inside the delivery area. */
+    public function isDeliveryAreaEnforced(): bool
+    {
+        return (bool) $this->getOncePerRequest('delivery_area_enforced', false);
+    }
+
+    /** "0.00" means no markup. Never public: it would reveal shop prices. */
+    public function customerMarkupPercent(): string
+    {
+        $raw = trim((string) $this->getOncePerRequest('customer_markup_percent', '0'));
+
+        return preg_match('/^\d+(\.\d{1,2})?$/', $raw) === 1 ? bcadd($raw, '0', 2) : '0.00';
+    }
+
+    public function pointsEnabled(): bool
+    {
+        return (bool) $this->get('points_enabled', false);
+    }
+
+    public function pointsRupeesPerPoint(): int
+    {
+        return (int) $this->get('points_rupees_per_point', 100);
+    }
+
+    /** Rupees off the items total for one point. */
+    public function pointsRedeemValue(): int
+    {
+        return (int) $this->get('points_redeem_value', 1);
+    }
+
+    public function pointsMinRedeem(): int
+    {
+        return (int) $this->get('points_min_redeem', 100);
+    }
+
+    public function pointsFirstOrderBonus(): int
+    {
+        return (int) $this->get('points_first_order_bonus', 50);
+    }
+
+    public function pointsBonusMinOrder(): int
+    {
+        return (int) $this->get('points_bonus_min_order', 1000);
+    }
+
+    /** Audience settings are read for every product, so query them once per HTTP request. */
+    private function getOncePerRequest(string $key, mixed $default): mixed
+    {
+        // Workers and tests reuse one request object, so never memoize there.
+        if (app()->runningInConsole()) {
+            return $this->get($key, $default);
+        }
+
+        $attributes = request()->attributes;
+
+        if (! $attributes->has("_setting_{$key}")) {
+            $attributes->set("_setting_{$key}", $this->get($key, $default));
+        }
+
+        return $attributes->get("_setting_{$key}");
     }
 
     private function normalizeTaxPercent(mixed $value, bool $strict): string

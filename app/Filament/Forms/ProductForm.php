@@ -4,6 +4,7 @@ namespace App\Filament\Forms;
 
 use App\Enums\CatalogStatus;
 use App\Filament\Forms\Components\PublicImageUpload;
+use App\Services\SettingsService;
 use Filament\Forms;
 use Filament\Forms\Components\Component;
 use Filament\Forms\Get;
@@ -80,7 +81,7 @@ final class ProductForm
             ]);
 
         $sections[] = Forms\Components\Section::make('Pricing')
-            ->description('Enable On sale to use a sale price. Purchase price is admin-only and never exposed on the customer API.')
+            ->description('Customer prices are optional: when empty, the customer markup is added to the shop price. Purchase price is admin-only and never exposed on the customer API.')
             ->columns(2)
             ->schema([
                 Forms\Components\Toggle::make('is_on_sale')
@@ -95,12 +96,15 @@ final class ProductForm
                     ->helperText('Only enabled products appear in the On Sale section.')
                     ->columnSpanFull(),
                 Forms\Components\TextInput::make('regular_price')
+                    ->label('Shop price')
                     ->numeric()
                     ->required()
                     ->prefix('PKR')
                     ->minValue(0)
-                    ->step(0.01),
+                    ->step(0.01)
+                    ->live(onBlur: true),
                 Forms\Components\TextInput::make('sale_price')
+                    ->label('Shop sale price')
                     ->numeric()
                     ->required(fn (Get $get): bool => (bool) $get('is_on_sale'))
                     ->visible(fn (Get $get): bool => (bool) $get('is_on_sale'))
@@ -108,12 +112,59 @@ final class ProductForm
                     ->minValue(0)
                     ->step(0.01)
                     ->lt('regular_price')
-                    ->helperText('Must be lower than the regular price.'),
+                    ->live(onBlur: true)
+                    ->helperText('Must be lower than the shop price.'),
+                Forms\Components\TextInput::make('customer_price')
+                    ->numeric()
+                    ->prefix('PKR')
+                    ->minValue(0)
+                    ->step(0.01)
+                    ->gte('regular_price')
+                    ->live(onBlur: true)
+                    ->dehydrateStateUsing(fn (mixed $state): mixed => filled($state) ? $state : null)
+                    ->helperText('Cannot be lower than the shop price.'),
+                Forms\Components\TextInput::make('customer_sale_price')
+                    ->numeric()
+                    ->prefix('PKR')
+                    ->minValue(0)
+                    ->step(0.01)
+                    ->rules([fn (Get $get): \Closure => function (string $attribute, mixed $value, \Closure $fail) use ($get): void {
+                        $price = $get('customer_price');
+
+                        if (blank($price)) {
+                            $fail('Enter a customer price before adding a customer sale price.');
+                        } elseif ((float) $value >= (float) $price) {
+                            $fail('The customer sale price must be lower than the customer price.');
+                        }
+                    }])
+                    ->live(onBlur: true)
+                    ->dehydrateStateUsing(fn (mixed $state): mixed => filled($state) ? $state : null)
+                    ->helperText('Must be lower than the customer price. Customers never pay less than shops.'),
                 Forms\Components\TextInput::make('purchase_price')
                     ->numeric()
                     ->prefix('PKR')
                     ->minValue(0)
                     ->step(0.01)
+                    ->live(onBlur: true)
+                    ->columnSpanFull(),
+                Forms\Components\Placeholder::make('shop_margin')
+                    ->content(fn (Get $get): string => self::margin(self::shopSellingPrice($get), $get('purchase_price'))),
+                Forms\Components\Placeholder::make('customer_margin')
+                    ->content(fn (Get $get): string => self::margin(self::customerSellingPrice($get), $get('purchase_price'))),
+                Forms\Components\Placeholder::make('markup_customer_price')
+                    ->label('Customer price from markup')
+                    ->content(function (Get $get): string {
+                        $derived = self::markupPrice($get('regular_price'));
+
+                        if ($derived === null) {
+                            return 'No markup price: without a customer price, this product is hidden from customers.';
+                        }
+
+                        $markup = app(SettingsService::class)->customerMarkupPercent();
+
+                        return 'PKR '.number_format($derived, 2)." (shop price + {$markup}%)"
+                            .(filled($get('customer_price')) ? ', not used while a customer price is set' : '');
+                    })
                     ->columnSpanFull(),
             ]);
 
@@ -183,5 +234,59 @@ final class ProductForm
             ]);
 
         return $sections;
+    }
+
+    /** Shop price with the customer markup, or null when there is no markup. */
+    public static function markupPrice(mixed $shopPrice): ?float
+    {
+        $markup = (float) app(SettingsService::class)->customerMarkupPercent();
+
+        return $markup > 0 && is_numeric($shopPrice)
+            ? round((float) $shopPrice * (100 + $markup) / 100, 2)
+            : null;
+    }
+
+    private static function shopSellingPrice(Get $get): ?float
+    {
+        $regular = $get('regular_price');
+
+        if (! is_numeric($regular)) {
+            return null;
+        }
+
+        $sale = $get('is_on_sale') ? $get('sale_price') : null;
+
+        return is_numeric($sale) ? min((float) $sale, (float) $regular) : (float) $regular;
+    }
+
+    private static function customerSellingPrice(Get $get): ?float
+    {
+        $shop = self::shopSellingPrice($get);
+
+        if ($shop === null) {
+            return null;
+        }
+
+        $price = $get('customer_price');
+
+        if (! is_numeric($price)) {
+            return self::markupPrice($shop);
+        }
+
+        $sale = $get('customer_sale_price');
+
+        return max($shop, is_numeric($sale) ? min((float) $sale, (float) $price) : (float) $price);
+    }
+
+    private static function margin(?float $price, mixed $purchase): string
+    {
+        if ($price === null || ! is_numeric($purchase)) {
+            return '—';
+        }
+
+        $margin = $price - (float) $purchase;
+        $percent = $price > 0 ? ' ('.number_format($margin / $price * 100, 1).'%)' : '';
+
+        return 'PKR '.number_format($margin, 2).$percent;
     }
 }

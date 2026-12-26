@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Exceptions\BusinessException;
 use App\Models\CustomerAddress;
+use App\Models\DeliveryCoverageRequest;
 use App\Models\User;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -85,6 +86,18 @@ class AddressService
         $this->assertOwnedByUser($user, $address);
 
         return DB::transaction(function () use ($user, $address, $data): CustomerAddress {
+            $address = CustomerAddress::query()->lockForUpdate()->findOrFail($address->id);
+            $physicalChange = (array_key_exists('address', $data) && $data['address'] !== $address->address)
+                || (array_key_exists('city', $data) && $data['city'] !== $address->city);
+            if ($physicalChange) {
+                $address->latitude = null;
+                $address->longitude = null;
+                $address->gps_accuracy_m = null;
+                $address->location_captured_at = null;
+                $address->location_saved_at = null;
+                $address->location_revision++;
+                DeliveryCoverageRequest::query()->where('customer_address_id', $address->id)->where('status', 'pending')->update(['status' => 'superseded', 'superseded_at' => now(), 'superseded_reason' => 'Address changed']);
+            }
             if (($data['is_default'] ?? false) === true) {
                 $this->clearDefaultFlag($user, $address->id);
             }

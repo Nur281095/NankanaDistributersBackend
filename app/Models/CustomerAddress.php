@@ -24,6 +24,9 @@ class CustomerAddress extends Model
     {
         return [
             'is_default' => 'boolean',
+            'location_revision' => 'integer',
+            'location_captured_at' => 'datetime',
+            'location_saved_at' => 'datetime',
         ];
     }
 }

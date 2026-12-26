@@ -2,6 +2,7 @@
 
 namespace App\Services\Auth;
 
+use App\Enums\AccountType;
 use App\Enums\UserStatus;
 use App\Exceptions\BusinessException;
 use App\Models\User;
@@ -19,7 +20,7 @@ class AuthService
     ) {}
 
     /**
-     * @param  array{name: string, phone: string, email?: string|null, area?: string, shop_name?: string|null, password: string}  $data
+     * @param  array{name: string, phone: string, email?: string|null, area?: string, shop_name?: string|null, account_type?: string, password: string}  $data
      * @return array{user: User, token: string}
      */
     public function register(array $data): array
@@ -27,7 +28,7 @@ class AuthService
         $user = DB::transaction(function () use ($data): User {
             $this->releaseDeletedIdentity($data['phone'], $data['email'] ?? null);
 
-            return User::query()->create([
+            $user = new User([
                 'name' => $data['name'],
                 'phone' => $data['phone'],
                 'email' => $data['email'] ?? null,
@@ -36,6 +37,9 @@ class AuthService
                 'password' => $data['password'],
                 'status' => UserStatus::Active,
             ]);
+            $user->forceFill(['account_type' => $data['account_type'] ?? AccountType::Shop])->save();
+
+            return $user;
         });
 
         return $this->issueToken($user);
@@ -84,6 +88,19 @@ class AuthService
     public function resetPassword(string $phone, string $token, string $password): void
     {
         $this->passwordResetService->resetPassword($phone, $token, $password);
+
+        User::query()->where('phone', $phone)->first()?->forceFill(['must_change_password' => false])->save();
+    }
+
+    /**
+     * Signs the user out everywhere; they must choose a new password after signing in.
+     */
+    public function setTemporaryPassword(User $user, string $password): void
+    {
+        DB::transaction(function () use ($user, $password): void {
+            $user->forceFill(['password' => $password, 'must_change_password' => true])->save();
+            $user->tokens()->delete();
+        });
     }
 
     /**
@@ -193,6 +210,7 @@ class AuthService
 
         if (! empty($data['password'])) {
             $user->password = $data['password'];
+            $user->must_change_password = false;
         }
 
         $user->save();

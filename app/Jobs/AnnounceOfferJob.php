@@ -2,12 +2,14 @@
 
 namespace App\Jobs;
 
+use App\Enums\PriceAudience;
 use App\Enums\UserStatus;
 use App\Jobs\Concerns\UsesPushQueue;
 use App\Models\Offer;
 use App\Models\User;
 use App\Services\NotificationService;
 use App\Services\OfferService;
+use App\Services\PriceAudienceResolver;
 use Illuminate\Contracts\Queue\ShouldBeUniqueUntilProcessing;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -37,12 +39,12 @@ class AnnounceOfferJob implements ShouldBeUniqueUntilProcessing, ShouldQueue
         return (string) $this->offerId;
     }
 
-    public function handle(OfferService $offers, NotificationService $notifications): void
+    public function handle(OfferService $offers, NotificationService $notifications, PriceAudienceResolver $audiences): void
     {
-        DB::transaction(function () use ($offers, $notifications): void {
+        DB::transaction(function () use ($offers, $notifications, $audiences): void {
             $offer = Offer::query()->lockForUpdate()->find($this->offerId);
             if ($offer === null || $offer->announced_at !== null
-                || ! $offers->isCurrentlyActive($offer) || ! $offers->eligibleProducts($offer)->exists()) {
+                || ! $offers->isCurrentlyActive($offer) || ! $offers->eligibleProducts($offer, PriceAudience::Shop)->exists()) {
                 return;
             }
 
@@ -50,10 +52,12 @@ class AnnounceOfferJob implements ShouldBeUniqueUntilProcessing, ShouldQueue
             $recipients = User::query()->where('status', UserStatus::Active)
                 ->where('offer_notifications_opted_in_at', '<=', $startedAt)
                 ->where('id', '>', $offer->announcement_cursor)
-                ->orderBy('id')->limit(self::BATCH_SIZE)->get(['id']);
+                ->orderBy('id')->limit(self::BATCH_SIZE)->get(['id', 'account_type', 'shop_verification_status']);
 
             foreach ($recipients as $user) {
-                $notifications->queueOfferAnnouncement($offer, $user);
+                if ($offer->isVisibleTo($audiences->resolve($user))) {
+                    $notifications->queueOfferAnnouncement($offer, $user);
+                }
             }
 
             $done = $recipients->count() < self::BATCH_SIZE;

@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Api\Auth;
 
+use App\Enums\AccountType;
 use App\Enums\CustomerArea;
 use App\Rules\PakistanPhoneNumber;
 use Illuminate\Foundation\Http\FormRequest;
@@ -13,6 +14,13 @@ class RegisterRequest extends FormRequest
     public function authorize(): bool
     {
         return true;
+    }
+
+    protected function prepareForValidation(): void
+    {
+        if ($this->has('phone')) {
+            $this->merge(['phone' => PakistanPhoneNumber::normalize($this->input('phone'))]);
+        }
     }
 
     /**
@@ -36,7 +44,8 @@ class RegisterRequest extends FormRequest
                 Rule::unique('users', 'email')->whereNull('deleted_at'),
             ],
             'area' => ['sometimes', 'required', 'string', Rule::enum(CustomerArea::class)],
-            'shop_name' => ['sometimes', 'nullable', 'string', 'max:150'],
+            'account_type' => ['sometimes', 'required', 'string', Rule::enum(AccountType::class)],
+            'shop_name' => ['required_if:account_type,shop', 'nullable', 'string', 'max:150'],
             'password' => ['required', 'string', Password::min(8)->letters()->numbers(), 'confirmed'],
         ];
     }

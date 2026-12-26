@@ -111,7 +111,9 @@ class PaymentGatewayService
                     gatewayResponse: $parsed['payload'],
                 );
 
-                $this->paymentNotificationService->notifyPaymentSuccess($order);
+                if ($order->order_status !== \App\Enums\OrderStatus::Cancelled) {
+                    $this->paymentNotificationService->notifyPaymentSuccess($order);
+                }
             }
 
             return [
@@ -178,7 +180,9 @@ class PaymentGatewayService
                     gatewayResponse: $parsed['payload'],
                 );
 
-                $this->paymentNotificationService->notifyPaymentSuccess($order);
+                if ($order->order_status !== \App\Enums\OrderStatus::Cancelled) {
+                    $this->paymentNotificationService->notifyPaymentSuccess($order);
+                }
             }
 
             return [

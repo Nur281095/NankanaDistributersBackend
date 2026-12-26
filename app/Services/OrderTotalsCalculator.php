@@ -2,6 +2,9 @@
 
 namespace App\Services;
 
+use App\Enums\AccountType;
+use App\Models\User;
+
 /**
  * Shared cart/checkout totals: subtotal, delivery, and order tax.
  */
@@ -24,7 +27,7 @@ class OrderTotalsCalculator
      *     free_delivery_min_amount: int
      * }
      */
-    public function fromLineTotals(iterable $lines): array
+    public function fromLineTotals(iterable $lines, ?AccountType $accountType = null): array
     {
         $subtotal = '0.00';
 
@@ -35,7 +38,7 @@ class OrderTotalsCalculator
             $subtotal = bcadd($subtotal, (string) $lineTotal, 2);
         }
 
-        return $this->fromSubtotal($subtotal);
+        return $this->fromSubtotal($subtotal, accountType: $accountType);
     }
 
     /**
@@ -50,7 +53,7 @@ class OrderTotalsCalculator
      *     free_delivery_min_amount: int
      * }
      */
-    public function fromSubtotal(string $subtotal, string $discountAmount = '0.00'): array
+    public function fromSubtotal(string $subtotal, string $discountAmount = '0.00', ?AccountType $accountType = null): array
     {
         $normalizedSubtotal = bcadd($subtotal, '0', 2);
         $discount = bcadd($discountAmount, '0', 2);
@@ -62,7 +65,7 @@ class OrderTotalsCalculator
             ? '0.00'
             : (
                 bccomp($normalizedSubtotal, '0', 2) > 0
-                    ? sprintf('%.2f', $this->settingsService->deliveryCharges())
+                    ? sprintf('%.2f', $this->deliveryChargesFor($accountType))
                     : '0.00'
             );
 
@@ -85,6 +88,41 @@ class OrderTotalsCalculator
             'free_delivery_applied' => $freeDeliveryApplied,
             'free_delivery_min_amount' => $freeDeliveryMin,
         ];
+    }
+
+    /**
+     * Totals for an existing order when an admin corrects its delivery charges.
+     *
+     * @return array{delivery_charges: string, tax_amount: string, grand_total: string}
+     */
+    public function withDeliveryCharges(string $subtotal, string $deliveryCharges, string $discountAmount, string $taxPercent): array
+    {
+        $delivery = bcadd($deliveryCharges, '0', 2);
+        $taxable = bcsub(bcadd($subtotal, $delivery, 2), $discountAmount, 2);
+        if (bccomp($taxable, '0', 2) < 0) {
+            $taxable = '0.00';
+        }
+
+        $taxAmount = $this->percentageOf($taxable, $taxPercent);
+
+        return [
+            'delivery_charges' => $delivery,
+            'tax_amount' => $taxAmount,
+            'grand_total' => bcadd($taxable, $taxAmount, 2),
+        ];
+    }
+
+    /** Without an account type (cart), the logged-in user's type is used. */
+    private function deliveryChargesFor(?AccountType $accountType): int
+    {
+        if ($accountType === null) {
+            $user = auth('sanctum')->user();
+            $accountType = $user instanceof User ? $user->account_type : null;
+        }
+
+        return $accountType === AccountType::Customer && $this->settingsService->isShopVerificationRequired()
+            ? $this->settingsService->customerDeliveryCharges()
+            : $this->settingsService->deliveryCharges();
     }
 
     /**

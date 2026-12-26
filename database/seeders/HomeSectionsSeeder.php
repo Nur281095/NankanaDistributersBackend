@@ -37,7 +37,7 @@ class HomeSectionsSeeder extends Seeder
 
             $slider->slides()->create([
                 'image' => 'marketing/home/slides/placeholder-hero.jpg',
-                'title' => 'Welcome to Nankana Distributors',
+                'title' => 'Welcome to Al Basit Traders',
                 'subtitle' => 'Quality brands delivered to your shop',
                 'link_type' => $featuredProduct !== null ? HomeLinkType::Product : HomeLinkType::None,
                 'link_value' => $featuredProduct?->id,

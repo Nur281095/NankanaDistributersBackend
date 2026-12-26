@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\HomeLinkType;
 use App\Enums\HomeSectionType;
 use App\Enums\OrderStatus;
+use App\Enums\PriceAudience;
 use App\Enums\ProductCollectionSource;
 use App\Exceptions\BusinessException;
 use App\Models\Brand;
@@ -44,6 +45,7 @@ class HomeService
             'slider.slides' => fn ($query) => $query->where('is_active', true)->orderBy('sort_order')->orderBy('id'),
             'banner',
             'products' => fn ($query) => $query->active()
+                ->visibleTo($this->audience())
                 ->whereHas('brand', fn ($brand) => $brand->active())
                 ->whereHas('company', fn ($company) => $company->active())
                 ->with(['brand' => fn ($query) => $query->active()])
@@ -248,7 +250,7 @@ class HomeService
                 ->orderByDesc('created_at')
                 ->orderByDesc('id'),
             ProductCollectionSource::OnSale => $this->baseProductQuery()
-                ->onSale()
+                ->onSale($this->audience())
                 ->orderByDesc('updated_at')->orderBy('id'),
             ProductCollectionSource::Featured => $this->baseProductQuery()
                 ->featured()
@@ -316,9 +318,15 @@ class HomeService
     {
         return Product::query()
             ->active()
+            ->visibleTo($this->audience())
             ->whereHas('brand', fn ($query) => $query->active())
             ->whereHas('company', fn ($query) => $query->active())
             ->with(['brand' => fn ($query) => $query->active()]);
+    }
+
+    private function audience(): PriceAudience
+    {
+        return app(PriceAudienceResolver::class)->resolve();
     }
 
     private function productLimit(HomeSection $section): int
@@ -344,7 +352,7 @@ class HomeService
             'slug' => $product->slug,
             'sku_code' => $product->sku_code,
             'image' => $product->image,
-            'regular_price' => $product->regular_price,
+            'regular_price' => $pricing['regular_price'],
             'sale_price' => $hasSavings ? $pricing['unit_price'] : null,
             'unit_savings' => $pricing['unit_savings'],
             'offer_id' => $pricing['offer_id'],
@@ -392,7 +400,7 @@ class HomeService
             HomeLinkType::Product => $this->linkPayload(
                 $linkType,
                 $value,
-                Product::query()->active()->whereKey($value)->value('name'),
+                Product::query()->active()->visibleTo($this->audience())->whereKey($value)->value('name'),
             ),
             HomeLinkType::Brand => $this->linkPayload(
                 $linkType,
@@ -409,6 +417,7 @@ class HomeService
                 $value,
                 Offer::query()
                     ->activeOn(now(OfferService::TIMEZONE)->toDateString())
+                    ->visibleTo($this->audience())
                     ->whereKey($value)
                     ->value('title'),
             ),

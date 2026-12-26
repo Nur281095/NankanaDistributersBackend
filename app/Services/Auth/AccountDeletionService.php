@@ -2,11 +2,13 @@
 
 namespace App\Services\Auth;
 
+use App\Enums\ShopVerificationStatus;
 use App\Enums\UserStatus;
 use App\Models\AppNotification;
 use App\Models\Cart;
 use App\Models\CustomerAddress;
 use App\Models\DeviceToken;
+use App\Models\ShopVerification;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -26,10 +28,12 @@ class AccountDeletionService
             $userId = $user->id;
             $originalEmail = $user->email;
             $photoPath = $user->profile_photo_path;
+            $shopPhotoPaths = ShopVerification::query()->where('user_id', $userId)->pluck('photo_path')->all();
 
             Cart::query()->where('user_id', $userId)->delete();
             CustomerAddress::query()->where('user_id', $userId)->delete();
             DeviceToken::query()->where('user_id', $userId)->delete();
+            ShopVerification::query()->where('user_id', $userId)->delete();
             AppNotification::query()->where('user_id', $userId)->delete();
             DB::table('sessions')->where('user_id', $userId)->delete();
 
@@ -47,12 +51,18 @@ class AccountDeletionService
                 'status' => UserStatus::Inactive,
                 'remember_token' => null,
                 'profile_photo_path' => null,
+                'shop_verification_status' => ShopVerificationStatus::Unverified,
+                'shop_verified_at' => null,
             ])->save();
 
             $user->delete();
 
             if ($photoPath !== null) {
                 DB::afterCommit(fn () => Storage::disk('local')->delete($photoPath));
+            }
+
+            if ($shopPhotoPaths !== []) {
+                DB::afterCommit(fn () => Storage::disk('local')->delete($shopPhotoPaths));
             }
         });
     }

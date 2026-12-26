@@ -6,6 +6,7 @@ use App\Exceptions\BusinessException;
 use App\Models\User;
 use App\Services\EmailService;
 use App\Support\EmailPlaceholderBuilder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Symfony\Component\HttpFoundation\Response;
@@ -88,7 +89,7 @@ class PasswordResetService
             );
         }
 
-        $createdAt = \Illuminate\Support\Carbon::parse($record->created_at);
+        $createdAt = Carbon::parse($record->created_at);
 
         if ($createdAt->addMinutes(self::TOKEN_EXPIRY_MINUTES)->isPast()) {
             DB::table('password_reset_tokens')->where('email', $identifier)->delete();

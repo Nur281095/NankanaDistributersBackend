@@ -115,6 +115,7 @@ return Application::configure(basePath: dirname(__DIR__))
                 $exception->getMessage(),
                 $exception->statusCode(),
                 $exception->errors(),
+                $exception->errorCode(),
             );
         });
 

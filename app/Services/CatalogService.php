@@ -2,10 +2,12 @@
 
 namespace App\Services;
 
+use App\Enums\PriceAudience;
 use App\Exceptions\BusinessException;
 use App\Models\Brand;
 use App\Models\Company;
 use App\Models\Product;
+use App\Models\User;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -54,7 +56,7 @@ class CatalogService
             ->whereHas('company', fn ($query) => $query->active())
             ->with(['company' => fn ($query) => $query->active()])
             ->withCount([
-                'products as products_count' => fn ($query) => $query->active(),
+                'products as products_count' => fn ($query) => $query->active()->visibleTo($this->audience()),
             ])
             ->whereKey($brandId)
             ->first();
@@ -70,6 +72,7 @@ class CatalogService
     {
         return Product::query()
             ->active()
+            ->visibleTo($this->audience())
             ->where('brand_id', $brand->id)
             ->whereHas('brand', fn ($query) => $query->active())
             ->whereHas('company', fn ($query) => $query->active())
@@ -83,6 +86,7 @@ class CatalogService
     {
         $product = Product::query()
             ->active()
+            ->visibleTo($this->audience())
             ->whereHas('brand', fn ($query) => $query->active())
             ->whereHas('company', fn ($query) => $query->active())
             ->with([
@@ -106,6 +110,7 @@ class CatalogService
 
         return Product::query()
             ->active()
+            ->visibleTo($this->audience())
             ->whereHas('brand', fn ($query) => $query->active())
             ->whereHas('company', fn ($query) => $query->active())
             ->where(function ($query) use ($likeTerm): void {
@@ -121,6 +126,7 @@ class CatalogService
     {
         return Product::query()
             ->active()
+            ->visibleTo($this->audience())
             ->suggested()
             ->whereHas('brand', fn ($query) => $query->active())
             ->whereHas('company', fn ($query) => $query->active())
@@ -130,11 +136,12 @@ class CatalogService
             ->paginate(perPage: $perPage, page: $page);
     }
 
-    public function findPurchasableProduct(int $productId, bool $lockForUpdate = false): Product
+    public function findPurchasableProduct(int $productId, bool $lockForUpdate = false, ?User $user = null): Product
     {
         $query = Product::query()
             ->when($lockForUpdate, fn ($builder) => $builder->lockForUpdate())
             ->active()
+            ->visibleTo($this->audience($user))
             ->whereHas('brand', fn ($builder) => $builder->active())
             ->whereHas('company', fn ($builder) => $builder->active())
             ->whereKey($productId);
@@ -151,9 +158,14 @@ class CatalogService
         return $product;
     }
 
-    public function salePrice(Product $product): string
+    public function salePrice(Product $product, ?User $user = null): string
     {
-        return app(OfferPricingService::class)->price($product)['unit_price'];
+        return app(OfferPricingService::class)->price($product, $this->audience($user))['unit_price'];
+    }
+
+    public function audience(?User $user = null): PriceAudience
+    {
+        return app(PriceAudienceResolver::class)->resolve($user);
     }
 
     public function assertStockAvailable(Product $product, int $quantity): void

@@ -158,6 +158,12 @@ class SettingsFormHelper
             'helper' => 'Given once per shop on the first qualifying delivered order.',
             'public' => false,
         ],
+        'points_signup_bonus' => [
+            'label' => 'Signup bonus points',
+            'group' => 'Loyalty points',
+            'helper' => 'Given once to a new shop account when it registers.',
+            'public' => false,
+        ],
         'points_bonus_min_order' => [
             'label' => 'First order bonus minimum',
             'group' => 'Loyalty points',

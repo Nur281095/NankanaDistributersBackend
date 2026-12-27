@@ -26,6 +26,7 @@ class SettingsService
         'points_redeem_value',
         'points_min_redeem',
         'points_first_order_bonus',
+        'points_signup_bonus',
         'points_bonus_min_order',
     ];
 
@@ -286,6 +287,11 @@ class SettingsService
     public function pointsFirstOrderBonus(): int
     {
         return (int) $this->get('points_first_order_bonus', 50);
+    }
+
+    public function pointsSignupBonus(): int
+    {
+        return (int) $this->get('points_signup_bonus', 50);
     }
 
     public function pointsBonusMinOrder(): int

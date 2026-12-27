@@ -28,6 +28,7 @@ class SettingsSeeder extends Seeder
         'shop_verification_required' => ['value' => '0', 'type' => SettingType::Boolean],
         'phone_verification_required' => ['value' => '0', 'type' => SettingType::Boolean],
         'block_guest_orders' => ['value' => '0', 'type' => SettingType::Boolean],
+        'points_signup_bonus' => ['value' => '50', 'type' => SettingType::Integer],
         'support_phone' => ['value' => '03001234567', 'type' => SettingType::String],
         'support_whatsapp' => ['value' => '923331777958', 'type' => SettingType::String],
         'support_email' => ['value' => 'support@nankanadistributors.com', 'type' => SettingType::String],

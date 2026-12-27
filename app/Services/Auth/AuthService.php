@@ -6,6 +6,7 @@ use App\Enums\AccountType;
 use App\Enums\UserStatus;
 use App\Exceptions\BusinessException;
 use App\Models\User;
+use App\Services\LoyaltyService;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -17,6 +18,7 @@ class AuthService
 {
     public function __construct(
         private readonly PasswordResetService $passwordResetService,
+        private readonly LoyaltyService $loyaltyService,
     ) {}
 
     /**
@@ -38,6 +40,7 @@ class AuthService
                 'status' => UserStatus::Active,
             ]);
             $user->forceFill(['account_type' => $data['account_type'] ?? AccountType::Shop])->save();
+            $this->loyaltyService->grantSignupBonus($user);
 
             return $user;
         });

@@ -54,7 +54,7 @@ class LoyaltyService
     }
 
     /**
-     * The app's points screen. A verified shop keeps seeing its balance while the program is off.
+     * The app's points screen. Any shop sees its balance, verified or not, also while the program is off.
      *
      * @return array<string, mixed>
      */
@@ -63,7 +63,7 @@ class LoyaltyService
         $isShop = $user->account_type === AccountType::Shop;
         $eligible = $this->isEligible($user);
         $enabled = $isShop && $this->settingsService->pointsEnabled();
-        $balance = $eligible ? $this->balance($user) : 0;
+        $balance = $isShop ? $this->balance($user) : 0;
         $nextGift = $this->rewardsFor($user)->where('points', '>', $balance)->sortBy('points')->first();
 
         return [
@@ -83,13 +83,13 @@ class LoyaltyService
         ];
     }
 
-    /** A verified shop's own ledger, newest first; empty for everyone else. */
+    /** A shop's own ledger, newest first; empty for everyone else. */
     public function history(User $user, int $perPage): LengthAwarePaginator
     {
         return PointTransaction::query()
             ->with('order:id,order_number')
             ->where('user_id', $user->id)
-            ->when(! $this->isEligible($user), fn ($query) => $query->whereRaw('1 = 0'))
+            ->when($user->account_type !== AccountType::Shop, fn ($query) => $query->whereRaw('1 = 0'))
             ->orderByDesc('id')
             ->paginate($perPage);
     }
@@ -104,6 +104,24 @@ class LoyaltyService
         return $this->settingsService->pointsEnabled() && $this->isEligible($user)
             ? $this->availableRewards()
             : collect();
+    }
+
+    /** Once per new shop, before verification; it can be used after the shop is verified. */
+    public function grantSignupBonus(User $user): void
+    {
+        $bonus = $this->settingsService->pointsSignupBonus();
+
+        if (! $this->settingsService->pointsEnabled() || $user->account_type !== AccountType::Shop || $bonus < 1) {
+            return;
+        }
+
+        PointTransaction::query()->create([
+            'user_id' => $user->id,
+            'order_id' => null,
+            'points' => $bonus,
+            'type' => PointTransactionType::Bonus,
+            'note' => 'Signup bonus',
+        ]);
     }
 
     /** A manual correction by an admin: a new ledger row, never an edit. */

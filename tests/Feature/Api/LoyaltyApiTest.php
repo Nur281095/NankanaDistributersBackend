@@ -94,6 +94,23 @@ it('shows a shop only its own data', function (): void {
     apiGet($mine, 'orders/'.$theirs->id)->assertForbidden();
 });
 
+it('lets an unverified shop see its points but not use them', function (string $status): void {
+    $user = apiShop('shop', $status);
+    apiPoints($user, 300);
+    Reward::query()->create(['name' => 'Mug', 'points' => 500]);
+
+    apiGet($user, 'loyalty')->assertOk()
+        ->assertJsonPath('data.enabled', true)
+        ->assertJsonPath('data.eligible', false)
+        ->assertJsonPath('data.reason', 'shop_not_verified')
+        ->assertJsonPath('data.balance', 300)
+        ->assertJsonPath('data.next_gift', null);
+    apiGet($user, 'loyalty/history')->assertOk()
+        ->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.points', 300);
+    apiGet($user, 'loyalty/rewards')->assertOk()->assertJsonCount(0, 'data');
+})->with(['unverified', 'pending', 'revoked']);
+
 it('gives customers nothing', function (): void {
     $user = apiShop('customer');
     apiPoints($user, 300);

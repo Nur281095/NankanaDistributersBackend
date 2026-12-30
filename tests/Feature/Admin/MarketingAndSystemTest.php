@@ -9,7 +9,7 @@ use App\Enums\SettingType;
 use App\Exceptions\BusinessException;
 use App\Filament\Resources\AppNotificationResource;
 use App\Filament\Resources\SettingResource;
-use App\Filament\Resources\SettingResource\Pages\EditSetting;
+use App\Filament\Resources\SettingResource\Pages\ManageSettings;
 use App\Models\Admin;
 use App\Models\AppNotification;
 use App\Models\Brand;
@@ -44,30 +44,82 @@ beforeEach(function (): void {
     $this->admin = Admin::query()->where('email', 'admin@nankanadistributors.com')->firstOrFail();
 });
 
-it('opens the setting editor from the settings list and saves the value', function (string $key, string $label, string $value): void {
+it('shows every setting on one tabbed page', function (): void {
+    $this->actingAs($this->admin, 'admin');
+
+    $this->get(SettingResource::getUrl(panel: 'admin'))
+        ->assertOk()
+        ->assertSeeInOrder(['Orders', 'Delivery', 'Loyalty points', 'Payments', 'Business', 'Support'])
+        ->assertSee('Block guest orders')
+        ->assertDontSee('Public API');
+
+    Livewire::test(ManageSettings::class)
+        ->assertFormSet([
+            'business_name' => Setting::query()->where('key', 'business_name')->value('value'),
+            'cod_enabled' => true,
+            'block_guest_orders' => false,
+        ]);
+});
+
+it('saves only the changed settings', function (string $key, string $value): void {
+    $this->actingAs($this->admin, 'admin');
+    Setting::query()->toBase()->update(['updated_at' => now()->subDay()]);
+
+    Livewire::test(ManageSettings::class)
+        ->fillForm([$key => $value])
+        ->callAction('save')
+        ->assertHasNoFormErrors();
+
+    expect(Setting::query()->where('key', $key)->value('value'))->toBe($value)
+        ->and(Setting::query()->where('updated_at', '>', now()->subHour())->pluck('key')->all())->toBe([$key]);
+})->with([
+    'business name' => ['business_name', 'Updated Business Name'],
+    'order tax percent' => ['tax_percent', '2.75'],
+]);
+
+it('rejects invalid values and saves nothing', function (string $key, string $value): void {
+    $this->actingAs($this->admin, 'admin');
+    $before = Setting::query()->pluck('value', 'key')->all();
+
+    Livewire::test(ManageSettings::class)
+        ->fillForm(['business_name' => 'Should not save', $key => $value])
+        ->callAction('save')
+        ->assertHasFormErrors([$key]);
+
+    expect(Setting::query()->pluck('value', 'key')->all())->toBe($before);
+})->with([
+    'tax above 100' => ['tax_percent', '101'],
+    'bad cutoff time' => ['delivery_cutoff_time', '25:00'],
+    'negative delivery charge' => ['delivery_charges', '-1'],
+]);
+
+it('asks for confirmation before turning on a blocking switch', function (string $key, string $warning): void {
     $this->actingAs($this->admin, 'admin');
     $setting = Setting::query()->where('key', $key)->firstOrFail();
-    $editUrl = SettingResource::getUrl('edit', ['record' => $setting], panel: 'admin');
 
-    $this->get(SettingResource::getUrl(parameters: ['tableSearch' => $key], panel: 'admin'))
-        ->assertOk()
-        ->assertSee($editUrl);
+    $page = Livewire::test(ManageSettings::class)
+        ->fillForm([$key => true])
+        ->mountAction('save')
+        ->assertActionMounted('save')
+        ->assertSee($warning);
 
-    $this->get($editUrl)
-        ->assertOk()
-        ->assertSee($label)
-        ->assertSee($setting->value);
+    expect($setting->refresh()->value)->toBe('0');
 
-    Livewire::test(EditSetting::class, ['record' => $setting->getRouteKey()])
-        ->fillForm(['value' => $value])
-        ->call('save')
-        ->assertHasNoFormErrors()
-        ->assertRedirect(SettingResource::getUrl(panel: 'admin'));
+    $page->callMountedAction()->assertHasNoFormErrors();
 
-    expect($setting->refresh()->value)->toBe($value);
+    expect($setting->refresh()->value)->toBe('1');
+
+    // Turning it off again needs no confirmation.
+    Livewire::test(ManageSettings::class)
+        ->fillForm([$key => false])
+        ->mountAction('save');
+
+    expect($setting->refresh()->value)->toBe('0');
 })->with([
-    'business name' => ['business_name', 'Business name', 'Updated Business Name'],
-    'order tax percent' => ['tax_percent', 'Order tax percent', '2.75'],
+    'phone verification' => ['phone_verification_required', 'who have not verified their phone'],
+    'shop verification' => ['shop_verification_required', 'shop accounts without an approved shop'],
+    'delivery area' => ['delivery_area_enforced', 'inside an active delivery zone'],
+    'guest orders' => ['block_guest_orders', 'until they log in'],
 ]);
 
 it('opens notification details from the notifications list', function (?array $data): void {

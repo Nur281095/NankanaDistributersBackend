@@ -28,6 +28,7 @@ use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 
@@ -446,9 +447,86 @@ class OrderResource extends Resource
             ])
             ->bulkActions([
                 Tables\Actions\BulkActionGroup::make([
+                    static::updateStatusBulkAction(),
                     Tables\Actions\DeleteBulkAction::make(),
                 ]),
             ]);
+    }
+
+    /** Forward statuses only: cancelling stays a one-order-at-a-time action. */
+    private static function updateStatusBulkAction(): Tables\Actions\BulkAction
+    {
+        return Tables\Actions\BulkAction::make('updateStatus')
+            ->label('Update status')
+            ->icon('heroicon-o-arrow-path')
+            ->requiresConfirmation()
+            ->modalHeading('Update order status')
+            ->form([
+                Forms\Components\Select::make('order_status')
+                    ->label('New status')
+                    ->options(collect([OrderStatus::Packed, OrderStatus::OnWay, OrderStatus::Delivered])
+                        ->mapWithKeys(fn (OrderStatus $status): array => [$status->value => $status->label()])
+                        ->all())
+                    // The options alone do not stop a crafted request from sending "cancelled".
+                    ->in([OrderStatus::Packed->value, OrderStatus::OnWay->value, OrderStatus::Delivered->value])
+                    ->required()
+                    ->native(false),
+                Forms\Components\Textarea::make('note')
+                    ->label('Note')
+                    ->rows(3)
+                    ->maxLength(500),
+            ])
+            ->action(function (Collection $records, array $data, OrderService $orderService): void {
+                $admin = auth('admin')->user();
+
+                if ($admin === null) {
+                    Notification::make()
+                        ->title('Authentication required')
+                        ->danger()
+                        ->send();
+
+                    return;
+                }
+
+                $newStatus = OrderStatus::from($data['order_status']);
+                $updated = 0;
+                $skipped = [];
+
+                foreach ($records as $record) {
+                    Gate::forUser($admin)->authorize('update', $record);
+
+                    if (! in_array($newStatus, $orderService->allowedNextStatuses($record), true)) {
+                        $skipped[] = $record->order_number;
+
+                        continue;
+                    }
+
+                    try {
+                        $orderService->advanceOrderStatus(
+                            order: $record,
+                            newStatus: $newStatus,
+                            admin: $admin,
+                            note: $data['note'] ?? null,
+                        );
+                        $updated++;
+                    } catch (BusinessException) {
+                        $skipped[] = $record->order_number;
+                    }
+                }
+
+                $notification = Notification::make()
+                    ->title($updated.' '.Str::plural('order', $updated).' updated')
+                    ->body($skipped === [] ? null : 'Skipped: '.implode(', ', $skipped));
+
+                if ($skipped === []) {
+                    $notification->success();
+                } else {
+                    $notification->warning()->persistent();
+                }
+
+                $notification->send();
+            })
+            ->deselectRecordsAfterCompletion();
     }
 
     public static function getRelations(): array

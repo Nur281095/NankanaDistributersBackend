@@ -139,6 +139,20 @@ it('honours an approval only until the pin moves', function (string $account): v
         ->assertUnprocessable()->assertJsonPath('code', 'outside_delivery_zone');
 })->with('accounts');
 
+it('refuses guest orders even when guest orders are not blocked', function (): void {
+    areaZone();
+    $input = [
+        'payment_method' => PaymentMethod::Cod->value, 'name' => 'Ali', 'phone' => '03009998877', 'address' => 'Main Bazaar',
+        'items' => [['product_id' => areaProduct()->id, 'quantity' => 1]],
+    ];
+
+    $this->postJson('/api/v1/checkout/summary', $input)->assertOk()
+        ->assertJsonPath('data.delivery_coverage', ['enforced' => true, 'status' => 'location_missing', 'can_request' => false, 'note' => null]);
+    $this->postJson('/api/v1/checkout/place-order', $input)
+        ->assertForbidden()->assertJsonPath('code', 'login_required');
+    expect(Order::query()->count())->toBe(0);
+});
+
 it('checks nothing when the switch is off', function (string $account, ?array $pin): void {
     areaSwitch(false);
     areaZone();

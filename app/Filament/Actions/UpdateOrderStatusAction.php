@@ -32,6 +32,8 @@ class UpdateOrderStatusAction
                     Forms\Components\Select::make('order_status')
                         ->label('New status')
                         ->options($forwardStatuses->all())
+                        // The options alone do not stop a crafted request from sending "cancelled".
+                        ->in($forwardStatuses->keys()->all())
                         ->required()
                         ->native(false),
                     Forms\Components\Textarea::make('note')

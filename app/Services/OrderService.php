@@ -627,10 +627,10 @@ class OrderService
         );
     }
 
-    /** Matches checkout: customer prices apply only while shop verification is on. */
+    /** Matches PriceAudienceResolver: customer orders use customer prices whatever the shop switch says. */
     private function priceAudienceForOrder(Order $order): PriceAudience
     {
-        return $order->account_type === AccountType::Customer && $this->settingsService->isShopVerificationRequired()
+        return $order->account_type === AccountType::Customer
             ? PriceAudience::Customer
             : PriceAudience::Shop;
     }

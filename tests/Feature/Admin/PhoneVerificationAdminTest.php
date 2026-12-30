@@ -2,7 +2,7 @@
 
 use App\Enums\AdminRole;
 use App\Enums\AdminStatus;
-use App\Filament\Resources\SettingResource\Pages\EditSetting;
+use App\Filament\Resources\SettingResource\Pages\ManageSettings;
 use App\Filament\Resources\UserResource;
 use App\Filament\Resources\UserResource\Pages\ListUsers;
 use App\Models\Admin;
@@ -95,9 +95,9 @@ it('shows the last attempt without code hashes', function (): void {
 it('saves the require phone verification setting', function (): void {
     $setting = Setting::query()->where('key', 'phone_verification_required')->firstOrFail();
 
-    Livewire::test(EditSetting::class, ['record' => $setting->getRouteKey()])
-        ->fillForm(['value' => true])
-        ->call('save')
+    Livewire::test(ManageSettings::class)
+        ->fillForm(['phone_verification_required' => true])
+        ->callAction('save')
         ->assertHasNoFormErrors();
 
     app(SettingsService::class)->clearCache();

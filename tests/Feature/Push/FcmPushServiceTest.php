@@ -228,3 +228,39 @@ it('fans out inbox notifications with a stable push ID and no placeholder regist
         && $job->data['type'] === NotificationType::Order->value
         && $job->data['reference_id'] === 9);
 });
+
+it('sends the recipient unread count as the Android notification count only when above zero', function (): void {
+    Http::fake([
+        OAUTH_ENDPOINT => Http::response(['access_token' => 'google-access', 'expires_in' => 3600]),
+        PUSH_ENDPOINT => Http::response(['name' => 'projects/fcm-test-project/messages/example']),
+    ]);
+
+    $user = User::factory()->create();
+    $device = fcmTestDevice($user);
+    $notification = fcmTestNotification($user);
+    fcmTestNotification($user);
+    fcmTestNotification($user)->update(['is_read' => true]);
+    fcmTestNotification(User::factory()->create());
+    $caughtUp = fcmTestDevice(User::factory()->create(), 'caught-up-registration-token');
+    $fcm = app(FcmPushService::class);
+
+    $fcm->sendToDevice($device, 'Order update', 'Packed.', [
+        'notification_id' => $notification->id,
+        'type' => NotificationType::Order->value,
+    ]);
+    $fcm->sendToDevice($caughtUp, 'Test', 'Body');
+    $fcm->sendToToken('unregistered-registration-token', 'Test', 'Body');
+
+    Http::assertSent(fn (Request $request): bool => $request->url() === PUSH_ENDPOINT
+        && ($request['message']['fid'] ?? null) === ANDROID_FID
+        && $request['message']['android']['notification'] === [
+            'tag' => 'notification-'.$notification->id,
+            'channel_id' => 'order_updates',
+            'notification_count' => 2,
+        ]);
+    foreach (['caught-up-registration-token', 'unregistered-registration-token'] as $target) {
+        Http::assertSent(fn (Request $request): bool => $request->url() === PUSH_ENDPOINT
+            && ($request['message']['token'] ?? null) === $target
+            && ! isset($request['message']['android']['notification']['notification_count']));
+    }
+});

@@ -16,7 +16,10 @@ use RuntimeException;
 
 class FcmPushService
 {
-    public function __construct(private readonly FcmAccessToken $accessToken) {}
+    public function __construct(
+        private readonly FcmAccessToken $accessToken,
+        private readonly NotificationService $notifications,
+    ) {}
 
     /** @param array<string, mixed> $data */
     public function sendToUser(User $user, string $title, string $body, array $data = []): int
@@ -91,6 +94,11 @@ class FcmPushService
         };
         if ($channel !== null) {
             $message['android']['notification']['channel_id'] = $channel;
+        }
+        $recipient = $device?->user()->first();
+        $unreadCount = $recipient === null ? 0 : $this->notifications->unreadCountForUser($recipient);
+        if ($unreadCount > 0) {
+            $message['android']['notification']['notification_count'] = $unreadCount;
         }
 
         $token = $this->accessToken->get($projectId);

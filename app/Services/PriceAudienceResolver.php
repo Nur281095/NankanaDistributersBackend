@@ -16,11 +16,16 @@ class PriceAudienceResolver
     /** Without a user, the optional bearer token of the request is used. */
     public function resolve(?User $user = null): PriceAudience
     {
+        $user ??= auth('sanctum')->user();
+
+        // Customer accounts get customer prices whatever the shop switch says.
+        if ($user instanceof User && $user->account_type === AccountType::Customer) {
+            return PriceAudience::Customer;
+        }
+
         if (! $this->settingsService->isShopVerificationRequired()) {
             return PriceAudience::Shop;
         }
-
-        $user ??= auth('sanctum')->user();
 
         return $user instanceof User
             && $user->account_type === AccountType::Shop

@@ -81,7 +81,36 @@ it('keeps shop prices for everyone when the switch is off', function (string $ki
     $nido = pricedProduct('NIDO-400G', ['customer_price' => 1000]);
 
     expect(seenProduct($nido, $kind))->toMatchArray(['regular_price' => '850.00', 'sale_price' => '799.00', 'offer_id' => null]);
-})->with(['guest', 'customer', 'unverified', 'verified']);
+})->with(['guest', 'unverified', 'verified']);
+
+it('lists customer prices to a customer when the switch is off', function (): void {
+    setPricing('shop_verification_required', '0');
+    $pepsi = pricedProduct('PEPSI-1.5L', ['customer_price' => 300]);
+
+    $this->getJson('/api/v1/products/search?q=Pepsi', viewer('customer'))->assertOk()
+        ->assertJsonPath('data.0.regular_price', '300.00');
+    expect(seenProduct($pepsi, 'customer')['regular_price'])->toBe('300.00');
+});
+
+it('totals a customer order with customer prices when the switch is off', function (): void {
+    setPricing('shop_verification_required', '0');
+    foreach (['delivery_charges' => '50', 'customer_delivery_charges' => '120', 'free_delivery_min_amount' => '100000', 'tax_percent' => '0'] as $key => $value) {
+        Setting::query()->where('key', $key)->firstOrFail()->update(['value' => $value]);
+    }
+    $pepsi = pricedProduct('PEPSI-1.5L', ['customer_price' => 300]);
+    $headers = viewer('customer');
+    $input = ['payment_method' => PaymentMethod::Cod->value, 'name' => 'Ali', 'phone' => '03009998877', 'address' => 'Main Bazaar'];
+
+    $this->postJson('/api/v1/cart/items', ['product_id' => $pepsi->id, 'quantity' => 2], $headers)->assertCreated();
+    // Delivery charge stays the shop one while the switch is off.
+    $this->postJson('/api/v1/checkout/summary', $input, $headers)->assertOk()
+        ->assertJsonPath('data.items.0.unit_price', '300.00')
+        ->assertJsonPath('data.grand_total', '650.00');
+    $this->postJson('/api/v1/checkout/place-order', $input, $headers)->assertCreated()
+        ->assertJsonPath('data.grand_total', '650.00');
+
+    expect((string) Order::query()->firstOrFail()->items()->firstOrFail()->unit_price)->toBe('300.00');
+});
 
 it('gives customer prices to everyone but verified shops', function (string $kind, string $regular, string $sale): void {
     setPricing('customer_markup_percent', '10');
@@ -91,7 +120,6 @@ it('gives customer prices to everyone but verified shops', function (string $kin
 })->with([
     ['guest', '935.00', '878.90'],
     ['customer', '935.00', '878.90'],
-    ['unverified', '935.00', '878.90'],
     ['verified', '850.00', '799.00'],
 ]);
 

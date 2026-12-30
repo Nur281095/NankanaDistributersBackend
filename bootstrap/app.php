@@ -2,6 +2,7 @@
 
 use App\Exceptions\BusinessException;
 use App\Http\Middleware\EnsurePhoneVerified;
+use App\Http\Middleware\EnsureShopVerified;
 use App\Http\Middleware\EnsureUserIsActive;
 use App\Http\Responses\ApiResponse;
 use App\Services\OfferService;
@@ -45,6 +46,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->api(append: [
             ThrottleRequests::class.':api',
             EnsurePhoneVerified::class,
+            EnsureShopVerified::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

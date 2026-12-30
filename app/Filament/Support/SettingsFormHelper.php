@@ -5,188 +5,220 @@ namespace App\Filament\Support;
 class SettingsFormHelper
 {
     /**
-     * @var array<string, array{label: string, group: string, helper?: string, public?: bool}>
+     * Tab (group) => section => setting keys, in display order.
+     *
+     * @var array<string, array<string, list<string>>>
+     */
+    private const GROUPS = [
+        'Orders' => [
+            'Who can order' => [
+                'block_guest_orders',
+                'phone_verification_required',
+                'shop_verification_required',
+            ],
+            'Order limits' => [
+                'min_order_amount',
+                'customer_min_order_amount',
+                'order_cancel_limit_minutes',
+            ],
+            'Tax and pricing' => [
+                'tax_percent',
+                'customer_markup_percent',
+            ],
+        ],
+        'Delivery' => [
+            'Delivery area' => [
+                'delivery_area_enforced',
+            ],
+            'Charges' => [
+                'delivery_charges',
+                'free_delivery_min_amount',
+                'customer_delivery_charges',
+            ],
+            'Timing' => [
+                'delivery_cutoff_time',
+            ],
+        ],
+        'Loyalty points' => [
+            'Loyalty programme' => [
+                'points_enabled',
+            ],
+            'Earning points' => [
+                'points_rupees_per_point',
+                'points_signup_bonus',
+                'points_first_order_bonus',
+                'points_bonus_min_order',
+            ],
+            'Redeeming points' => [
+                'points_redeem_value',
+                'points_min_redeem',
+            ],
+        ],
+        'Payments' => [
+            'Cash on delivery' => [
+                'cod_enabled',
+                'auto_confirm_cod',
+                'customer_cod_max_amount',
+            ],
+            'Mobile wallets' => [
+                'jazzcash_enabled',
+                'easypaisa_enabled',
+            ],
+        ],
+        'Business' => [
+            'Business details' => [
+                'business_name',
+                'currency',
+            ],
+        ],
+        'Support' => [
+            'Contact details' => [
+                'support_phone',
+                'support_whatsapp',
+                'support_email',
+            ],
+        ],
+    ];
+
+    /**
+     * @var array<string, array{label: string, helper: string, suffix?: string}>
      */
     private const METADATA = [
         'business_name' => [
             'label' => 'Business name',
-            'group' => 'Business',
-            'helper' => 'Displayed in the app and customer communications.',
-            'public' => true,
+            'helper' => 'Shown in the app and in messages to customers.',
         ],
         'currency' => [
             'label' => 'Currency code',
-            'group' => 'Business',
-            'helper' => 'ISO currency code used for order totals.',
-            'public' => true,
+            'helper' => 'Used for order totals, for example PKR.',
         ],
         'free_delivery_min_amount' => [
-            'label' => 'Free delivery minimum',
-            'group' => 'Delivery',
-            'helper' => 'Orders at or above this subtotal receive free delivery.',
-            'public' => true,
+            'label' => 'Free delivery from',
+            'helper' => 'Orders of this amount or more are delivered free.',
+            'suffix' => 'Rs',
         ],
         'delivery_charges' => [
-            'label' => 'Standard delivery charges',
-            'group' => 'Delivery',
-            'helper' => 'Applied when the free delivery threshold is not met. Use 0 for no delivery fee.',
-            'public' => true,
+            'label' => 'Delivery charge',
+            'helper' => 'Charged below the free delivery amount. 0 means free.',
+            'suffix' => 'Rs',
         ],
         'delivery_area_enforced' => [
             'label' => 'Delivery area enforced',
-            'group' => 'Delivery',
-            'helper' => 'Every order needs a saved address location inside an active delivery zone, or an approved coverage request. With no active zone, only approved requests can order.',
-            'public' => true,
+            'helper' => 'Only orders from inside your delivery zones are accepted.',
         ],
         'delivery_cutoff_time' => [
             'label' => 'Same-day delivery cutoff',
-            'group' => 'Delivery',
-            'helper' => 'Pakistan time, 24-hour HH:MM. Orders placed after this time are delivered the next day.',
-            'public' => true,
+            'helper' => 'Pakistan time. Later orders are delivered the next day.',
+            'suffix' => 'HH:MM',
         ],
         'customer_markup_percent' => [
-            'label' => 'Customer markup percent',
-            'group' => 'Orders',
-            'helper' => 'Added to the shop price for products without their own customer price. 0 to 500; 0 hides those products from customers.',
-            'public' => false,
+            'label' => 'Customer price markup',
+            'helper' => 'Added to shop price when a product has no customer price. 0 hides those products.',
+            'suffix' => '%',
         ],
         'customer_delivery_charges' => [
-            'label' => 'Customer delivery charges',
-            'group' => 'Delivery',
-            'helper' => 'Replaces the standard charges for customer accounts while shop verification is required. Use 0 for no delivery fee.',
-            'public' => true,
+            'label' => 'Customer delivery charge',
+            'helper' => 'For customer accounts while shop verification is on. 0 means free.',
+            'suffix' => 'Rs',
         ],
         'tax_percent' => [
             'label' => 'Order tax percent',
-            'group' => 'Orders',
-            'helper' => 'Percent added on top of the item total plus delivery. Example: 0.5 is half a percent. Use 0 to turn tax off.',
-            'public' => true,
+            'helper' => 'Added to items plus delivery. 0 turns tax off.',
+            'suffix' => '%',
         ],
         'min_order_amount' => [
             'label' => 'Minimum order amount',
-            'group' => 'Orders',
-            'helper' => 'Checkout is blocked when the cart subtotal is below this amount.',
-            'public' => true,
+            'helper' => 'Smaller carts cannot check out.',
+            'suffix' => 'Rs',
         ],
         'customer_min_order_amount' => [
-            'label' => 'Customer minimum order amount',
-            'group' => 'Orders',
-            'helper' => 'Minimum cart subtotal for customer accounts while shop verification is required. Use 0 for no minimum.',
-            'public' => true,
+            'label' => 'Customer minimum order',
+            'helper' => 'For customer accounts while shop verification is on. 0 means no minimum.',
+            'suffix' => 'Rs',
         ],
         'customer_cod_max_amount' => [
-            'label' => 'Customer COD maximum',
-            'group' => 'Payments',
-            'helper' => 'Largest order total a customer account can pay by cash on delivery while shop verification is required. Use 0 for no limit.',
-            'public' => true,
+            'label' => 'Customer cash on delivery limit',
+            'helper' => 'For customer accounts while shop verification is on. 0 means no limit.',
+            'suffix' => 'Rs',
         ],
         'order_cancel_limit_minutes' => [
-            'label' => 'Customer cancel window (minutes)',
-            'group' => 'Orders',
-            'helper' => 'How long customers can cancel a received order after placement.',
-            'public' => true,
+            'label' => 'Customer cancel window',
+            'helper' => 'How long after ordering a customer can still cancel.',
+            'suffix' => 'minutes',
         ],
         'cod_enabled' => [
-            'label' => 'COD enabled',
-            'group' => 'Payments',
-            'helper' => 'Allow cash-on-delivery checkout in the mobile app.',
-            'public' => true,
+            'label' => 'Cash on delivery',
+            'helper' => 'Let buyers pay when the order arrives.',
         ],
         'jazzcash_enabled' => [
-            'label' => 'JazzCash enabled',
-            'group' => 'Payments',
-            'helper' => 'Show JazzCash as a payment option in the mobile app checkout.',
-            'public' => true,
+            'label' => 'JazzCash',
+            'helper' => 'Show JazzCash at checkout.',
         ],
         'easypaisa_enabled' => [
-            'label' => 'Easypaisa enabled',
-            'group' => 'Payments',
-            'helper' => 'Show Easypaisa as a payment option in the mobile app checkout.',
-            'public' => true,
+            'label' => 'Easypaisa',
+            'helper' => 'Show Easypaisa at checkout.',
         ],
         'auto_confirm_cod' => [
-            'label' => 'Auto-confirm COD payments',
-            'group' => 'Payments',
-            'helper' => 'Internal only. Marks COD orders as paid immediately on placement.',
-            'public' => false,
+            'label' => 'Mark cash orders paid at once',
+            'helper' => 'Cash on delivery orders count as paid when placed.',
         ],
         'shop_verification_required' => [
             'label' => 'Shop verification required',
-            'group' => 'Orders',
-            'helper' => 'Shop accounts need an approved shop to order. Guest orders are controlled by Block guest orders.',
-            'public' => true,
+            'helper' => 'Shop accounts need an approved shop to use the app.',
         ],
         'phone_verification_required' => [
             'label' => 'Require phone verification',
-            'group' => 'Orders',
-            'helper' => 'Logged-in users must verify their phone (Firebase OTP or WhatsApp) before using the app or ordering. Guests are not affected. Turn on only after the updated app is released.',
-            'public' => true,
+            'helper' => 'Logged-in users must verify their phone to use the app.',
         ],
         'block_guest_orders' => [
             'label' => 'Block guest orders',
-            'group' => 'Orders',
-            'helper' => 'Off: guests can order without an account; phone, shop and delivery area checks do not apply to them. On: orders require login.',
-            'public' => false,
+            'helper' => 'Only logged-in users can order.',
         ],
         'points_enabled' => [
             'label' => 'Loyalty points enabled',
-            'group' => 'Loyalty points',
-            'helper' => 'Verified shops earn and redeem points. Turning this off keeps balances; returns still work.',
-            'public' => false,
+            'helper' => 'Verified shops earn and redeem points. Balances are kept when off.',
         ],
         'points_rupees_per_point' => [
-            'label' => 'Rupees per point earned',
-            'group' => 'Loyalty points',
-            'helper' => 'A shop earns 1 point for this many rupees of items on a delivered order.',
-            'public' => false,
+            'label' => 'Spend to earn 1 point',
+            'helper' => 'Item value on a delivered order that earns one point.',
+            'suffix' => 'Rs',
         ],
         'points_redeem_value' => [
-            'label' => 'Rupees per point redeemed',
-            'group' => 'Loyalty points',
-            'helper' => 'Discount in rupees that 1 point gives.',
-            'public' => false,
+            'label' => 'Value of 1 point',
+            'helper' => 'Discount one point gives.',
+            'suffix' => 'Rs',
         ],
         'points_min_redeem' => [
             'label' => 'Minimum points to redeem',
-            'group' => 'Loyalty points',
-            'helper' => 'A shop needs at least this balance to redeem.',
-            'public' => false,
+            'helper' => 'A shop needs this many points before redeeming.',
+            'suffix' => 'points',
         ],
         'points_first_order_bonus' => [
-            'label' => 'First order bonus points',
-            'group' => 'Loyalty points',
-            'helper' => 'Given once per shop on the first qualifying delivered order.',
-            'public' => false,
+            'label' => 'First order bonus',
+            'helper' => 'Given once, on a shop’s first qualifying delivered order.',
+            'suffix' => 'points',
         ],
         'points_signup_bonus' => [
-            'label' => 'Signup bonus points',
-            'group' => 'Loyalty points',
-            'helper' => 'Given once to a new shop account when it registers.',
-            'public' => false,
+            'label' => 'Signup bonus',
+            'helper' => 'Given once when a new shop account registers.',
+            'suffix' => 'points',
         ],
         'points_bonus_min_order' => [
             'label' => 'First order bonus minimum',
-            'group' => 'Loyalty points',
-            'helper' => 'Smallest order subtotal that earns the first order bonus.',
-            'public' => false,
+            'helper' => 'Smallest order that earns the first order bonus.',
+            'suffix' => 'Rs',
         ],
         'support_phone' => [
             'label' => 'Support phone',
-            'group' => 'Support',
-            'helper' => 'Customer support phone number shown in the app.',
-            'public' => true,
+            'helper' => 'Shown in the app.',
         ],
         'support_whatsapp' => [
             'label' => 'Support WhatsApp',
-            'group' => 'Support',
-            'helper' => 'WhatsApp number used for the floating support button.',
-            'public' => true,
+            'helper' => 'Used by the WhatsApp support button.',
         ],
         'support_email' => [
             'label' => 'Support email',
-            'group' => 'Support',
-            'helper' => 'Customer support email shown in the app.',
-            'public' => true,
+            'helper' => 'Shown in the app.',
         ],
     ];
 
@@ -195,37 +227,21 @@ class SettingsFormHelper
         return self::METADATA[$key]['label'] ?? str_replace('_', ' ', ucwords($key, '_'));
     }
 
-    public static function group(string $key): string
-    {
-        return self::METADATA[$key]['group'] ?? 'General';
-    }
-
     public static function helper(string $key): ?string
     {
         return self::METADATA[$key]['helper'] ?? null;
     }
 
-    public static function isPublic(string $key): bool
+    public static function suffix(string $key): ?string
     {
-        return self::METADATA[$key]['public'] ?? false;
+        return self::METADATA[$key]['suffix'] ?? null;
     }
 
     /**
-     * @return list<string>
-     */
-    public static function keys(): array
-    {
-        return array_keys(self::METADATA);
-    }
-
-    /**
-     * @return list<string>
+     * @return array<string, array<string, list<string>>>
      */
     public static function groups(): array
     {
-        return array_values(array_unique(array_map(
-            fn (string $key): string => self::group($key),
-            array_keys(self::METADATA),
-        )));
+        return self::GROUPS;
     }
 }

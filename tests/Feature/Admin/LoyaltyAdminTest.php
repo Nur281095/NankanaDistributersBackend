@@ -9,7 +9,7 @@ use App\Filament\Resources\OrderResource\Pages\ViewOrder;
 use App\Filament\Resources\RewardResource;
 use App\Filament\Resources\RewardResource\Pages\CreateReward;
 use App\Filament\Resources\RewardResource\Pages\ListRewards;
-use App\Filament\Resources\SettingResource\Pages\EditSetting;
+use App\Filament\Resources\SettingResource\Pages\ManageSettings;
 use App\Filament\Resources\UserResource\Pages\ViewUser;
 use App\Filament\Resources\UserResource\RelationManagers\PointTransactionsRelationManager;
 use App\Models\Admin;
@@ -138,11 +138,11 @@ describe('settings', function (): void {
     it('accepts only positive whole numbers', function (mixed $value, bool $valid): void {
         $setting = Setting::query()->where('key', 'points_rupees_per_point')->firstOrFail();
 
-        $page = Livewire::test(EditSetting::class, ['record' => $setting->getRouteKey()])
-            ->fillForm(['value' => $value])
-            ->call('save');
+        $page = Livewire::test(ManageSettings::class)
+            ->fillForm(['points_rupees_per_point' => $value])
+            ->callAction('save');
 
-        $valid ? $page->assertHasNoFormErrors() : $page->assertHasFormErrors(['value']);
+        $valid ? $page->assertHasNoFormErrors() : $page->assertHasFormErrors(['points_rupees_per_point']);
         expect($setting->refresh()->value)->toBe($valid ? (string) $value : '100');
     })->with([[50, true], [0, false], [-5, false], [1.5, false]]);
 });

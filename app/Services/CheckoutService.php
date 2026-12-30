@@ -67,7 +67,7 @@ class CheckoutService
         $accountType = $this->accountType($user);
         $customerRules = $this->customerRulesApply($accountType);
 
-        // A guest has no saved address to check.
+        // Guests are already refused while the area check is on.
         if ($user !== null && $this->settingsService->isDeliveryAreaEnforced()) {
             $this->assertDeliverable($this->savedAddress($user, $input));
         }
@@ -377,8 +377,7 @@ class CheckoutService
             $totals = $this->applyDiscount($totals, $redemption['discount'], $accountType);
         }
 
-        $enforced = $this->settingsService->isDeliveryAreaEnforced()
-            && ($user !== null || $this->settingsService->isGuestOrderingBlocked());
+        $enforced = $this->settingsService->isDeliveryAreaEnforced();
         $coverage = $enforced
             ? $this->deliveryCoverageService->orderCoverage($this->savedAddress($user, $input))
             : ['status' => null, 'can_request' => false, 'note' => null];
@@ -466,7 +465,8 @@ class CheckoutService
     private function assertMayOrder(?User $user): void
     {
         if ($user === null) {
-            if (! $this->settingsService->isGuestOrderingBlocked()) {
+            // A guest has no saved address, so the area check needs a login.
+            if (! $this->settingsService->isGuestOrderingBlocked() && ! $this->settingsService->isDeliveryAreaEnforced()) {
                 return;
             }
 

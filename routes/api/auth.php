@@ -4,9 +4,10 @@ use App\Http\Controllers\Api\V1\AddressController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\PhoneVerificationController;
 use App\Http\Middleware\EnsurePhoneVerified;
+use App\Http\Middleware\EnsureShopVerified;
 use Illuminate\Support\Facades\Route;
 
-Route::prefix('auth')->withoutMiddleware(EnsurePhoneVerified::class)->group(function (): void {
+Route::prefix('auth')->withoutMiddleware([EnsurePhoneVerified::class, EnsureShopVerified::class])->group(function (): void {
     Route::middleware('throttle:10,1')->group(function (): void {
         Route::post('register', [AuthController::class, 'register']);
         Route::post('login', [AuthController::class, 'login']);

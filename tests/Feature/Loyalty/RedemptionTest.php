@@ -188,6 +188,8 @@ it('refuses what the shop cannot redeem', function (int $balance, array $redeem,
 ]);
 
 it('refuses customers, a program that is off and a gift out of stock', function (): void {
+    // Customers only see products that have a customer price.
+    redeemProduct()->update(['customer_price' => 900]);
     $customer = redeemShop(500, 'customer');
     redeemCall($customer, 'summary')->assertOk()
         ->assertJsonPath('data.loyalty.eligible', false)

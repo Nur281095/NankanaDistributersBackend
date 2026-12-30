@@ -73,11 +73,11 @@ it('lets guests order when guest orders are not blocked, whatever the shop switc
 })->with(['0', '1']);
 
 it('blocks users without a verified shop', function (string $status): void {
+    // Fill the cart first: the gate blocks the cart once the switch is on.
+    $headers = shopOrderHeaders($status);
     requireShopVerification();
-    // Unverified shops see customer prices; without one the product cannot be added to the cart.
-    Product::query()->whereKey(shopOrderProductId())->update(['customer_price' => 10000]);
 
-    $this->postJson('/api/v1/checkout/place-order', shopOrderPayload(), shopOrderHeaders($status))
+    $this->postJson('/api/v1/checkout/place-order', shopOrderPayload(), $headers)
         ->assertForbidden()
         ->assertJsonPath('code', 'shop_verification_required');
 

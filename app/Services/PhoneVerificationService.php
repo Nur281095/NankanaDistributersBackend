@@ -119,6 +119,28 @@ class PhoneVerificationService
         });
     }
 
+    public function verifyWithFirebase(User $user, string $tokenPhone): void
+    {
+        if (blank($user->phone)) {
+            throw new BusinessException(
+                'Add a phone number to your profile first.',
+                errorCode: 'phone_missing',
+            );
+        }
+
+        if (PakistanPhoneNumber::normalize($tokenPhone) !== PakistanPhoneNumber::normalize($user->phone)) {
+            throw new BusinessException(
+                'The verified number does not match the phone number on your profile.',
+                errorCode: 'phone_mismatch',
+            );
+        }
+
+        $user->forceFill([
+            'phone_verified_at' => now(),
+            'phone_verified_method' => 'firebase',
+        ])->save();
+    }
+
     public function markVerified(User $user): void
     {
         $user->forceFill([

@@ -41,6 +41,10 @@ return [
         'app_secret' => env('WHATSAPP_APP_SECRET'),
     ],
 
+    'firebase' => [
+        'project_id' => env('FIREBASE_PROJECT_ID', 'al-basit-traders-nankana'),
+    ],
+
     'fcm' => [
         'enabled' => env('FCM_ENABLED', false),
         'project_id' => env('FCM_PROJECT_ID'),

@@ -119,7 +119,7 @@ class SettingsFormHelper
         'phone_verification_required' => [
             'label' => 'Require phone verification',
             'group' => 'Orders',
-            'helper' => 'Orders need a verified phone number. Turn on only after the updated app is released.',
+            'helper' => 'Logged-in users must verify their phone (Firebase OTP or WhatsApp) before using the app or ordering. Guests are not affected. Turn on only after the updated app is released.',
             'public' => true,
         ],
         'block_guest_orders' => [

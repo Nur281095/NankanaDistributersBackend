@@ -177,7 +177,13 @@ it('blocks unverified users and allows verified ones when required', function ()
     $user = phoneUser();
     $headers = authApiHeaders($user);
 
-    placePhoneOrder($headers)
+    test()->postJson('/api/v1/checkout/place-order', [
+        'payment_method' => PaymentMethod::Cod->value,
+        'name' => 'Ali Khan',
+        'phone' => '03001234567',
+        'address' => 'Shop 3, Main Bazaar',
+        'city' => 'Lahore',
+    ], $headers)
         ->assertForbidden()
         ->assertJsonPath('code', 'phone_verification_required');
     expect(Order::query()->count())->toBe(0);

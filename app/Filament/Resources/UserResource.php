@@ -69,6 +69,7 @@ class UserResource extends Resource
 
         $method = match ($user->phone_verified_method) {
             'whatsapp' => 'WhatsApp',
+            'firebase' => 'Firebase',
             default => $user->phone_verified_method,
         };
 
